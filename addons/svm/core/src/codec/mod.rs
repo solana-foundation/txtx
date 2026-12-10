@@ -4,6 +4,7 @@ pub mod instruction;
 pub mod native;
 pub mod send_transaction;
 pub mod squads;
+pub mod transaction_version;
 pub mod ui_encode;
 pub mod utils;
 

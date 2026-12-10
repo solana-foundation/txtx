@@ -22,6 +22,7 @@ use txtx_addon_kit::uuid::Uuid;
 
 use crate::codec::instruction::parse_instructions_map;
 use crate::codec::send_transaction::send_transaction_background_task;
+use crate::codec::transaction_version::TransactionVersion;
 use crate::constants::{DO_AWAIT_CONFIRMATION, RPC_API_URL, SKIP_PREFLIGHT, TRANSACTION_BYTES};
 use crate::typing::{SvmValue, INSTRUCTION_TYPE};
 
@@ -83,6 +84,30 @@ lazy_static! {
                         typing: Type::bool(),
                         optional: true,
                         tainting: false,
+                        internal: false,
+                        sensitive: false
+                    },
+                    transaction_version: {
+                        documentation: "The transaction format: 'legacy' (the default, at most 1,232 bytes) or 'v1' (SIMD-0385, at most 4,096 bytes). Only `svm::secret_key` signers can sign a v1 transaction.",
+                        typing: Type::string(),
+                        optional: true,
+                        tainting: true,
+                        internal: false,
+                        sensitive: false
+                    },
+                    compute_unit_limit: {
+                        documentation: "The compute unit limit of a v1 transaction, set in its config: a v1 transaction ignores compute budget instructions. The default is what a legacy transaction gets: 200,000 per instruction, at most 1,400,000.",
+                        typing: Type::integer(),
+                        optional: true,
+                        tainting: true,
+                        internal: false,
+                        sensitive: false
+                    },
+                    loaded_accounts_data_size_limit: {
+                        documentation: "The loaded accounts data size limit of a v1 transaction, in bytes, set in its config. The default is the maximum, 64 MiB, as for a legacy transaction.",
+                        typing: Type::integer(),
+                        optional: true,
+                        tainting: true,
                         internal: false,
                         sensitive: false
                     }
@@ -150,6 +175,9 @@ impl CommandImplementation for ProcessInstructions {
                 diagnosed_error!("invalid instructions: {e}"),
             )
         })?;
+
+        TransactionVersion::from_values(args)
+            .map_err(|diag| (signers.clone(), first_signer_state.clone(), diag))?;
 
         // Validate at least one writable signer exists (required for fee payer)
         if !has_writable_signer(&instructions) {

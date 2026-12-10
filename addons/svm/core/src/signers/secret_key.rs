@@ -26,6 +26,7 @@ use txtx_addon_kit::types::{
 };
 use txtx_addon_network_svm_types::SvmValue;
 
+use crate::codec::transaction_version::TransactionVersion;
 use crate::codec::DeploymentTransaction;
 use crate::constants::{
     ACTION_ITEM_CHECK_ADDRESS, ACTION_ITEM_PROVIDE_SIGNED_TRANSACTION, ADDRESS, CHECKED_ADDRESS,
@@ -433,6 +434,8 @@ impl SignerImplementation for SvmSecretKey {
         };
 
         let is_deployment = values.get_bool(IS_DEPLOYMENT).unwrap_or(false);
+        let version = TransactionVersion::from_values(values)
+            .map_err(|diag| (signers.clone(), signer_state.clone(), diag))?;
 
         let (mut transaction, do_sign_with_txtx_signer) = if is_deployment {
             let deployment_transaction = DeploymentTransaction::from_value(&payload)
@@ -447,15 +450,10 @@ impl SignerImplementation for SvmSecretKey {
                 .get_keypairs()
                 .map_err(|e| (signers.clone(), signer_state.clone(), e))?;
 
-            transaction.try_partial_sign(&keypairs, transaction.message.recent_blockhash).map_err(
-                |e| {
-                    (
-                        signers.clone(),
-                        signer_state.clone(),
-                        diagnosed_error!("failed to sign transaction: {e}"),
-                    )
-                },
-            )?;
+            let keypairs: Vec<&Keypair> = keypairs.iter().collect();
+            version
+                .partial_sign(&mut transaction, &keypairs)
+                .map_err(|diag| (signers.clone(), signer_state.clone(), diag))?;
 
             (transaction, deployment_transaction.signers.is_some())
         } else {
@@ -467,15 +465,9 @@ impl SignerImplementation for SvmSecretKey {
         };
 
         if do_sign_with_txtx_signer {
-            transaction
-                .try_partial_sign(&[keypair], transaction.message.recent_blockhash)
-                .map_err(|e| {
-                    (
-                        signers.clone(),
-                        signer_state.clone(),
-                        diagnosed_error!("failed to sign transaction: {e}"),
-                    )
-                })?;
+            version
+                .partial_sign(&mut transaction, &[&keypair])
+                .map_err(|diag| (signers.clone(), signer_state.clone(), diag))?;
         }
         result.outputs.insert(
             PARTIALLY_SIGNED_TRANSACTION_BYTES.into(),
