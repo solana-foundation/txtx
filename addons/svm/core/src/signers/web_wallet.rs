@@ -24,6 +24,7 @@ use txtx_addon_kit::types::{
 };
 use txtx_addon_kit::types::{AuthorizationContext, ConstructDid};
 
+use crate::codec::transaction_version::TransactionVersion;
 use crate::codec::{transaction_is_fully_signed, DeploymentTransaction};
 use crate::constants::{
     ACTION_ITEM_CHECK_ADDRESS, ACTION_ITEM_PROVIDE_PUBLIC_KEY,
@@ -339,6 +340,20 @@ impl SignerImplementation for SvmWebWallet {
         signers: SignersState,
         _signers_instances: &HashMap<ConstructDid, SignerInstance>,
     ) -> SignerSignFutureResult {
+        // These signers sign the legacy message bytes; a v1 transaction signs other bytes.
+        match TransactionVersion::from_values(values) {
+            Ok(TransactionVersion::Legacy) => {}
+            Ok(TransactionVersion::V1 { .. }) => {
+                return Err((
+                    signers,
+                    signer_state,
+                    diagnosed_error!(
+                    "svm::web_wallet signers cannot sign v1 transactions yet; use svm::secret_key"
+                ),
+                ))
+            }
+            Err(diag) => return Err((signers, signer_state, diag)),
+        }
         let mut result = CommandExecutionResult::new();
 
         // value signed (partially, maybe) by the supervisor

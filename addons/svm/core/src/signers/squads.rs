@@ -32,6 +32,7 @@ use txtx_addon_network_svm_types::SVM_PUBKEY;
 
 use crate::codec::squads::proposal::ProposalStatus;
 use crate::codec::squads::SquadsMultisig;
+use crate::codec::transaction_version::TransactionVersion;
 use crate::codec::ui_encode::get_formatted_transaction_meta_description;
 use crate::commands::sign_transaction::{check_signed_executability, run_signed_execution};
 use crate::constants::{
@@ -795,6 +796,20 @@ impl SignerImplementation for SvmSecretKey {
         mut signers: SignersState,
         signers_instances: &HashMap<ConstructDid, SignerInstance>,
     ) -> SignerSignFutureResult {
+        // These signers sign the legacy message bytes; a v1 transaction signs other bytes.
+        match TransactionVersion::from_values(values) {
+            Ok(TransactionVersion::Legacy) => {}
+            Ok(TransactionVersion::V1 { .. }) => {
+                return Err((
+                    signers,
+                    signer_state,
+                    diagnosed_error!(
+                        "svm::squads signers cannot sign v1 transactions yet; use svm::secret_key"
+                    ),
+                ))
+            }
+            Err(diag) => return Err((signers, signer_state, diag)),
+        }
         let construct_did = construct_did.clone();
         let values = values.clone();
         let signers_instances = signers_instances.clone();

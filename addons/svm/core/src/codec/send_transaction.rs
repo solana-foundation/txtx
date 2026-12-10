@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use solana_client::rpc_client::RpcClient;
+use solana_client::rpc_client::SerializableTransaction;
 use solana_client::rpc_config::RpcSendTransactionConfig;
 use solana_commitment_config::{CommitmentConfig, CommitmentLevel};
 use solana_transaction_rpc::Transaction;
@@ -14,6 +15,7 @@ use txtx_addon_kit::types::stores::ValueStore;
 use txtx_addon_kit::types::types::{RunbookSupervisionContext, ThirdPartySignatureStatus, Value};
 use txtx_addon_kit::types::ConstructDid;
 
+use crate::codec::transaction_version::TransactionVersion;
 use crate::constants::{
     COMMITMENT_LEVEL, DO_AWAIT_CONFIRMATION, IS_DEPLOYMENT, RPC_API_URL, SIGNATURE,
 };
@@ -76,11 +78,13 @@ pub fn send_transaction_background_task(
         let transaction_bytes = signed_transaction_value
             .get_buffer_bytes_result()
             .map_err(|e| diagnosed_error!("{}", e))?;
+        let version = TransactionVersion::from_values(&inputs)?;
         let signature = send_transaction(
             client.clone(),
             do_await_confirmation,
             &transaction_bytes,
             commitment_config.commitment,
+            version,
         )
         .map_err(|diag| {
             logger.failure_with_diag("Failed", "Failed to broadcast transaction", &diag);
@@ -100,17 +104,34 @@ pub fn send_transaction(
     do_await_confirmation: bool,
     transaction_bytes: &Vec<u8>,
     commitment: CommitmentLevel,
+    version: TransactionVersion,
 ) -> Result<String, Diagnostic> {
+    if let TransactionVersion::V1 { .. } = version {
+        let carrier: solana_transaction::Transaction = serde_json::from_slice(transaction_bytes)
+            .map_err(|e| diagnosed_error!("unable to deserialize transaction from bytes ({e})"))?;
+        let Some(wire) = version.v1_wire_transaction(&carrier)? else {
+            unreachable!("a v1 version always yields a v1 wire transaction")
+        };
+        return send(&rpc_client, do_await_confirmation, &wire, commitment);
+    }
     let transaction = deserialize_transaction(transaction_bytes)?;
+    send(&rpc_client, do_await_confirmation, &transaction, commitment)
+}
 
+fn send(
+    rpc_client: &RpcClient,
+    do_await_confirmation: bool,
+    transaction: &impl SerializableTransaction,
+    commitment: CommitmentLevel,
+) -> Result<String, Diagnostic> {
     let signature = if do_await_confirmation {
-        rpc_client.send_and_confirm_transaction(&transaction).map_err(|e| {
+        rpc_client.send_and_confirm_transaction(transaction).map_err(|e| {
             diagnosed_error!("unable to send and confirm transaction ({})", e.to_string())
         })?
     } else {
         rpc_client
             .send_transaction_with_config(
-                &transaction,
+                transaction,
                 RpcSendTransactionConfig {
                     skip_preflight: true,
                     preflight_commitment: Some(commitment),

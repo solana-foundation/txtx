@@ -1,4 +1,5 @@
 use crate::codec::transaction_is_fully_signed;
+use crate::codec::transaction_version::TransactionVersion;
 use crate::codec::DeploymentTransaction;
 use crate::commands::get_signers_did;
 use crate::constants::PREVIOUSLY_SIGNED_BLOCKHASH;
@@ -129,6 +130,8 @@ pub fn run_signed_execution(
         let title = values.get_expected_string("description").unwrap_or("New Transaction".into());
 
         let is_deployment = values.get_bool(IS_DEPLOYMENT).unwrap_or(false);
+        let version = TransactionVersion::from_values(&values)
+            .map_err(|diag| (signers.clone(), ValueStore::tmp(), diag))?;
 
         let signers_dids_with_instances =
             get_signers_and_instance(&values, &signers_instances).unwrap();
@@ -189,7 +192,7 @@ pub fn run_signed_execution(
                             let fully_signed_tx = build_transaction_from_svm_value(fully_signed_tx)
                                 .map_err(|e| (new_signers.clone(), new_signer_state.clone(), e))?;
 
-                            fully_signed_tx.verify_and_hash_message().map_err(|e| {
+                            version.verify(&fully_signed_tx).map_err(|e| {
                                 (
                                     new_signers.clone(),
                                     new_signer_state.clone(),
@@ -267,7 +270,7 @@ pub fn run_signed_execution(
 
                         if transaction_is_fully_signed(&combined_transaction) {
                             let mut result = CommandExecutionResult::new();
-                            combined_transaction.verify_and_hash_message().map_err(|e| {
+                            version.verify(&combined_transaction).map_err(|e| {
                                 (
                                     new_signers.clone(),
                                     new_signer_state.clone(),
