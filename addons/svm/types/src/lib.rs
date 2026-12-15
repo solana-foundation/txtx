@@ -307,7 +307,7 @@ impl SvmValue {
     }
 
     pub fn transaction(transaction: &VersionedTransaction) -> Result<Value, Diagnostic> {
-        let bytes = transaction::to_json_vec(transaction)
+        let bytes = transaction::to_wire_bytes(transaction)
             .map_err(|e| diagnosed_error!("failed to serialize transaction: {e}"))?;
         Ok(Value::addon(bytes, SVM_TRANSACTION))
     }

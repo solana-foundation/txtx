@@ -11070,6 +11070,7 @@ dependencies = [
  "solana-transaction",
  "test-case",
  "txtx-addon-kit",
+ "wincode",
 ]
 
 [[package]]

@@ -1,11 +1,32 @@
-//! JSON encoding of the transactions stored in SVM addon values.
+//! Encodings of the transactions stored in SVM addon values.
 //!
-//! Transactions with a v0 or v1 message are encoded as a [VersionedTransaction].
-//! Transactions with a legacy message are encoded as a legacy [Transaction], the
-//! format earlier txtx versions and the supervisor UI read and write.
+//! Transaction values hold the transaction's wire format: the bytes the network
+//! accepts and that wallets sign. It is the same for legacy, v0, and v1 transactions.
+//!
+//! Earlier txtx versions stored transactions as JSON, which is still accepted when
+//! decoding. In JSON, transactions with a v0 or v1 message are encoded as a
+//! [VersionedTransaction], and transactions with a legacy message as a legacy
+//! [Transaction].
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use solana_transaction::{versioned::VersionedTransaction, Transaction};
+
+/// Encodes `transaction` in its wire format.
+pub fn to_wire_bytes(transaction: &VersionedTransaction) -> Result<Vec<u8>, String> {
+    wincode::serialize(transaction).map_err(|e| e.to_string())
+}
+
+/// Decodes a transaction from its wire format or from the JSON encoding of
+/// [to_json_vec].
+pub fn from_bytes(bytes: &[u8]) -> Result<VersionedTransaction, String> {
+    // No wire-format transaction starts with `{`: legacy and v0 transactions start with
+    // their signature count, which a 1232 byte transaction keeps far below 0x7b, and v1
+    // transactions start with the version byte 0x81.
+    if bytes.first() == Some(&b'{') {
+        return from_json_slice(bytes);
+    }
+    wincode::deserialize(bytes).map_err(|e| e.to_string())
+}
 
 /// Encodes `transaction` as JSON.
 pub fn to_json_vec(transaction: &VersionedTransaction) -> Result<Vec<u8>, String> {

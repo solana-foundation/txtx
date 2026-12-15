@@ -5,7 +5,7 @@ use crate::typing::{
 use solana_transaction::versioned::VersionedTransaction;
 use txtx_addon_kit::hex;
 use txtx_addon_kit::types::{diagnostics::Diagnostic, types::Value};
-use txtx_addon_network_svm_types::transaction::from_json_slice;
+use txtx_addon_network_svm_types::transaction::from_bytes;
 
 fn is_hex(str: &str) -> bool {
     decode_hex(str).map(|_| true).unwrap_or(false)
@@ -22,15 +22,15 @@ pub fn build_transaction_from_svm_value(value: &Value) -> Result<VersionedTransa
         Value::String(s) => {
             if is_hex(s) {
                 let hex = decode_hex(s)?;
-                return from_json_slice(&hex)
+                return from_bytes(&hex)
                     .map_err(|e| diagnosed_error!("could not deserialize transaction: {e}"));
             }
-            return from_json_slice(s.as_bytes())
+            return from_bytes(s.as_bytes())
                 .map_err(|e| diagnosed_error!("could not deserialize transaction: {e}"));
         }
         Value::Addon(addon_data) => {
             if addon_data.id == SVM_TRANSACTION {
-                return from_json_slice(&addon_data.bytes)
+                return from_bytes(&addon_data.bytes)
                     .map_err(|e| diagnosed_error!("could not deserialize transaction: {e}"));
             } else if addon_data.id == SVM_DEPLOYMENT_TRANSACTION
                 || addon_data.id == SVM_CLOSE_TEMP_AUTHORITY_TRANSACTION_PARTS

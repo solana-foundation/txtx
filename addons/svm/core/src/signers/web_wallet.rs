@@ -3,7 +3,6 @@ use std::collections::HashMap;
 use solana_client::rpc_client::RpcClient;
 use solana_commitment_config::CommitmentConfig;
 use solana_signature::Signature;
-use solana_message::VersionedMessage;
 use solana_transaction::versioned::VersionedTransaction;
 use txtx_addon_kit::channel;
 use txtx_addon_kit::constants::{SIGNATURE_SKIPPABLE, SIGNED_TRANSACTION_BYTES};
@@ -25,7 +24,6 @@ use txtx_addon_kit::types::{
 };
 use txtx_addon_kit::types::{AuthorizationContext, ConstructDid};
 
-use crate::codec::transaction::to_legacy_message;
 use crate::codec::{transaction_is_fully_signed, DeploymentTransaction};
 use crate::constants::{
     ACTION_ITEM_CHECK_ADDRESS, ACTION_ITEM_PROVIDE_PUBLIC_KEY,
@@ -34,7 +32,7 @@ use crate::constants::{
     PARTIALLY_SIGNED_TRANSACTION_BYTES, PUBLIC_KEY, REQUESTED_STARTUP_DATA, RPC_API_URL,
     TRANSACTION_BYTES, UPDATED_PARTIALLY_SIGNED_TRANSACTION,
 };
-use crate::typing::{SvmValue, SVM_DEPLOYMENT_TRANSACTION, SVM_TRANSACTION};
+use crate::typing::SvmValue;
 use crate::utils::build_transaction_from_svm_value;
 
 use super::get_additional_actions_for_address;
@@ -302,7 +300,7 @@ impl SignerImplementation for SvmWebWallet {
         let formatted_payload =
             signer_state.get_scoped_value(&construct_did_str, FORMATTED_TRANSACTION);
 
-        let supervisor_payload = legacy_payload_for_supervisor(payload)
+        let supervisor_payload = wire_payload_for_supervisor(payload)
             .map_err(|e| (signers.clone(), signer_state.clone(), e))?;
 
         let request = ProvideSignedTransactionRequest::new(
@@ -474,44 +472,13 @@ impl SignerImplementation for SvmWebWallet {
     }
 }
 
-/// Returns `payload` with a v1 transaction replaced by the equivalent unsigned legacy
-/// transaction, for the supervisor UI to sign.
+/// Returns the transaction in `payload` as a transaction value in the wire format,
+/// which is what the supervisor UI decodes and hands to the wallet to sign.
 ///
-/// The supervisor UI signs through web3.js 1.x wallet adapters, which cannot sign v1
-/// transactions. The legacy transaction keeps the v1 transaction's accounts,
-/// instructions, and blockhash, and runs with the runtime's default resource limits.
-/// Payloads that are not v1 transactions, or deployment transactions wrapping one, are
-/// returned unchanged.
-fn legacy_payload_for_supervisor(payload: &Value) -> Result<Value, Diagnostic> {
-    fn to_legacy(transaction: &VersionedTransaction) -> Option<VersionedTransaction> {
-        if !matches!(transaction.message, VersionedMessage::V1(_)) {
-            return None;
-        }
-        let message = to_legacy_message(&transaction.message)?;
-        Some(VersionedTransaction::new_unsigned(VersionedMessage::Legacy(message)))
-    }
-
-    let Some(addon_data) = payload.as_addon_data() else {
-        return Ok(payload.clone());
-    };
-    if addon_data.id == SVM_TRANSACTION {
-        let transaction = build_transaction_from_svm_value(payload)?;
-        match to_legacy(&transaction) {
-            Some(legacy) => SvmValue::transaction(&legacy),
-            None => Ok(payload.clone()),
-        }
-    } else if addon_data.id == SVM_DEPLOYMENT_TRANSACTION {
-        let mut deployment_transaction = DeploymentTransaction::from_value(payload)?;
-        match deployment_transaction.transaction.as_ref().and_then(to_legacy) {
-            Some(legacy) => {
-                deployment_transaction.transaction = Some(legacy);
-                deployment_transaction.to_value()
-            }
-            None => Ok(payload.clone()),
-        }
-    } else {
-        Ok(payload.clone())
-    }
+/// `payload` may hold a transaction in any encoding accepted by
+/// [build_transaction_from_svm_value], including a deployment transaction.
+fn wire_payload_for_supervisor(payload: &Value) -> Result<Value, Diagnostic> {
+    SvmValue::transaction(&build_transaction_from_svm_value(payload)?)
 }
 
 #[cfg(test)]
@@ -521,30 +488,23 @@ mod tests {
     use solana_pubkey::Pubkey;
     use solana_signer::Signer;
     use solana_system_interface::instruction::transfer;
+    use txtx_addon_network_svm_types::transaction::to_json_vec;
 
     use super::*;
     use crate::codec::transaction::new_unsigned_v1_transaction;
 
     #[test]
-    fn supervisor_receives_v1_transactions_as_legacy() {
+    fn supervisor_receives_v1_transactions_in_wire_format() {
         let payer = Keypair::new();
-        let blockhash = Hash::new_unique();
         let instruction = transfer(&payer.pubkey(), &Pubkey::new_unique(), 1);
-        let v1 = new_unsigned_v1_transaction(&[instruction.clone()], None, blockhash).unwrap();
+        let v1 = new_unsigned_v1_transaction(&[instruction], None, Hash::new_unique()).unwrap();
+        let wire_bytes = wincode::serialize(&v1).unwrap();
 
-        let supervisor_payload =
-            legacy_payload_for_supervisor(&SvmValue::transaction(&v1).unwrap()).unwrap();
-
-        // The supervisor UI decodes the legacy `Transaction` JSON shape.
-        let legacy: solana_transaction::Transaction =
-            serde_json::from_slice(&supervisor_payload.as_addon_data().unwrap().bytes).unwrap();
-        assert_eq!(
-            legacy.message,
-            solana_message::Message::new_with_blockhash(
-                &[instruction],
-                Some(&payer.pubkey()),
-                &blockhash
-            )
-        );
+        // Values written by earlier txtx versions hold JSON.
+        let json_value = SvmValue::transaction_from_bytes(to_json_vec(&v1).unwrap());
+        for payload in [SvmValue::transaction(&v1).unwrap(), json_value] {
+            let supervisor_payload = wire_payload_for_supervisor(&payload).unwrap();
+            assert_eq!(supervisor_payload.as_addon_data().unwrap().bytes, wire_bytes);
+        }
     }
 }
