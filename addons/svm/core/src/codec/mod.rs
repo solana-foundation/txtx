@@ -1036,10 +1036,12 @@ impl UpgradeableProgramDeployer {
             let buffer_create_tx_count = 1;
             let set_buffer_authority_tx_count = 1;
             let finalize_tx_count = 1;
+            // The count is below three when the buffer already holds the program and no
+            // writes are left to send.
             let write_tx_count = transaction_count
-                - buffer_create_tx_count
-                - set_buffer_authority_tx_count
-                - finalize_tx_count;
+                .saturating_sub(buffer_create_tx_count)
+                .saturating_sub(set_buffer_authority_tx_count)
+                .saturating_sub(finalize_tx_count);
             let return_funds_tx_count = 1;
 
             // let temp_account = self
@@ -1653,8 +1655,13 @@ fn create_ephemeral_keypair() -> (usize, Mnemonic, Keypair) {
     (WORDS, mnemonic, new_keypair)
 }
 
+/// Size in bytes of a loader-v3 write instruction's data before the program bytes:
+/// the instruction tag, the offset, and the length of the bytes.
+const WRITE_INSTRUCTION_HEADER_LEN: usize = 16;
+
 /// Returns the largest number of program bytes a single buffer write transaction
-/// built by `create_msg` can carry without exceeding the transaction size limit.
+/// built by `create_msg` can carry. The transaction stays within the transaction
+/// size limit and its write instruction within the size the loader accepts.
 ///
 /// Adapted from solana cli: https://github.com/txtx/solana/blob/8116c10021f09c806159852f65d37ffe6d5a118e/cli/src/program.rs#L2386
 fn calculate_max_chunk_size<F>(create_msg: &F) -> Result<usize, Diagnostic>
@@ -1665,7 +1672,14 @@ where
     let tx_size = serialized_transaction_size(&baseline_msg);
     // Legacy messages length-prefix instruction data with a short-vec that can grow by a byte.
     let length_prefix_growth = if matches!(baseline_msg, VersionedMessage::V1(_)) { 0 } else { 1 };
-    Ok(max_transaction_size(&baseline_msg).saturating_sub(tx_size).saturating_sub(length_prefix_growth))
+    let transaction_room = max_transaction_size(&baseline_msg)
+        .saturating_sub(tx_size)
+        .saturating_sub(length_prefix_growth);
+    // The loader rejects write instructions whose data is larger than a legacy packet
+    // until the `unbound_loader_v3_instruction_data` feature is active, so a v1
+    // transaction cannot fill its 4096 bytes with program data.
+    let loader_room = solana_packet::PACKET_DATA_SIZE.saturating_sub(WRITE_INSTRUCTION_HEADER_LEN);
+    Ok(transaction_room.min(loader_room))
 }
 
 pub fn transaction_is_fully_signed(transaction: &VersionedTransaction) -> bool {
@@ -1746,4 +1760,29 @@ pub fn validate_program_so(bin: &[u8]) -> Result<(), Diagnostic> {
         return Err(diagnosed_error!("program binary is not a valid ELF file"));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The loader fails writes with "invalid instruction data" when the instruction
+    /// data is larger than a legacy packet, even though a v1 transaction has room for
+    /// more. Deployments failed at the first buffer write when chunks filled the
+    /// whole v1 transaction.
+    #[test]
+    fn buffer_write_chunks_fit_the_loader_instruction_limit() {
+        let buffer = Pubkey::new_unique();
+        let authority = Pubkey::new_unique();
+        let create_msg = |offset: u32, bytes: Vec<u8>| {
+            let instruction = bpf_loader_upgradeable::write(&buffer, &authority, offset, bytes);
+            compile_v1_message(&[instruction], Some(&authority), Hash::new_unique())
+        };
+
+        let chunk_size = calculate_max_chunk_size(&create_msg).unwrap();
+        let message = create_msg(0, vec![0; chunk_size]).unwrap();
+
+        assert_eq!(message.instructions()[0].data.len(), solana_packet::PACKET_DATA_SIZE);
+        assert!(serialized_transaction_size(&message) <= max_transaction_size(&message));
+    }
 }
