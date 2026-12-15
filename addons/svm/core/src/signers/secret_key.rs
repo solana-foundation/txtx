@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use solana_client::rpc_client::RpcClient;
 use solana_commitment_config::{CommitmentConfig, CommitmentLevel};
 use solana_keypair::{keypair_from_seed, Keypair};
-use solana_transaction::Transaction;
+use solana_transaction::versioned::VersionedTransaction;
 use txtx_addon_kit::channel;
 use txtx_addon_kit::constants::{SIGNATURE_APPROVED, SIGNATURE_SKIPPABLE};
 use txtx_addon_kit::types::commands::CommandExecutionResult;
@@ -438,37 +438,37 @@ impl SignerImplementation for SvmSecretKey {
             let deployment_transaction = DeploymentTransaction::from_value(&payload)
                 .map_err(|e| (signers.clone(), signer_state.clone(), e))?;
 
-            let mut transaction: Transaction =
+            let mut transaction: VersionedTransaction =
                 deployment_transaction.transaction.as_ref().unwrap().clone();
 
-            transaction.message.recent_blockhash = blockhash;
+            transaction.message.set_recent_blockhash(blockhash);
 
             let keypairs = deployment_transaction
                 .get_keypairs()
                 .map_err(|e| (signers.clone(), signer_state.clone(), e))?;
 
-            transaction.try_partial_sign(&keypairs, transaction.message.recent_blockhash).map_err(
-                |e| {
+            transaction
+                .try_partial_sign(&keypairs, *transaction.message.recent_blockhash())
+                .map_err(|e| {
                     (
                         signers.clone(),
                         signer_state.clone(),
                         diagnosed_error!("failed to sign transaction: {e}"),
                     )
-                },
-            )?;
+                })?;
 
             (transaction, deployment_transaction.signers.is_some())
         } else {
-            let mut transaction: Transaction = build_transaction_from_svm_value(&payload)
+            let mut transaction: VersionedTransaction = build_transaction_from_svm_value(&payload)
                 .map_err(|e| (signers.clone(), signer_state.clone(), e))?;
-            transaction.message.recent_blockhash = blockhash;
+            transaction.message.set_recent_blockhash(blockhash);
 
             (transaction, true)
         };
 
         if do_sign_with_txtx_signer {
             transaction
-                .try_partial_sign(&[keypair], transaction.message.recent_blockhash)
+                .try_partial_sign(&[keypair], *transaction.message.recent_blockhash())
                 .map_err(|e| {
                     (
                         signers.clone(),

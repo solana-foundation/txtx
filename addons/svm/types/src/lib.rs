@@ -5,6 +5,7 @@ extern crate lazy_static;
 extern crate txtx_addon_kit;
 
 pub mod idl;
+pub mod transaction;
 
 use std::str::FromStr;
 
@@ -12,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use solana_keypair::Keypair;
 use solana_pubkey::Pubkey;
 use solana_signature::Signature;
-use solana_transaction::Transaction;
+use solana_transaction::versioned::VersionedTransaction;
 
 use txtx_addon_kit::{
     hex,
@@ -305,9 +306,9 @@ impl SvmValue {
         Value::addon(bytes, SVM_TRANSACTION)
     }
 
-    pub fn transaction(transaction: &Transaction) -> Result<Value, Diagnostic> {
-        let bytes = serde_json::to_vec(&transaction)
-            .map_err(|e| diagnosed_error!("failed to deserialize transaction: {e}"))?;
+    pub fn transaction(transaction: &VersionedTransaction) -> Result<Value, Diagnostic> {
+        let bytes = transaction::to_json_vec(transaction)
+            .map_err(|e| diagnosed_error!("failed to serialize transaction: {e}"))?;
         Ok(Value::addon(bytes, SVM_TRANSACTION))
     }
 

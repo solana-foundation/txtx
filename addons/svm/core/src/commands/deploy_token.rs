@@ -1,12 +1,11 @@
 use std::collections::HashMap;
 use std::str::FromStr;
 
+use crate::codec::transaction::new_unsigned_v1_transaction;
 use solana_client::rpc_client::RpcClient;
 use solana_instruction::Instruction;
 use solana_keypair::{Keypair, Signer};
-use solana_message::Message;
 use solana_pubkey::Pubkey;
-use solana_transaction::Transaction;
 use txtx_addon_kit::channel;
 use txtx_addon_kit::futures::future;
 use txtx_addon_kit::types::cloud_interface::CloudServiceContext;
@@ -467,14 +466,16 @@ impl CommandImplementation for DeployToken {
         )
         .map_err(|e| (signers.clone(), payer_signer_state.clone(), e))?;
 
-        let mut message = Message::new(&instructions, Some(&payer_pubkey));
-        message.recent_blockhash = client.get_latest_blockhash().map_err(|e| {
+        let blockhash = client.get_latest_blockhash().map_err(|e| {
             (
                 signers.clone(),
                 payer_signer_state.clone(),
                 diagnosed_error!("failed to retrieve latest blockhash: {}", e),
             )
         })?;
+        let transaction =
+            new_unsigned_v1_transaction(&instructions, Some(&payer_pubkey), blockhash)
+                .map_err(|e| (signers.clone(), payer_signer_state.clone(), e))?;
 
         // The mint is an ephemeral signer. We intentionally do NOT sign here: in
         // supervised mode the recent blockhash is refreshed at signing time (after the
@@ -483,7 +484,6 @@ impl CommandImplementation for DeployToken {
         // Instead the mint keypair is carried in the DeploymentTransaction and
         // co-signed alongside the payer/authority at the same fresh blockhash by the
         // signer (see secret_key/web_wallet deployment branches).
-        let transaction = Transaction::new_unsigned(message);
         let transaction = DeploymentTransaction::deploy_token(&transaction, vec![&mint_keypair])
             .to_value()
             .map_err(|diag| (signers.clone(), payer_signer_state.clone(), diag))?;

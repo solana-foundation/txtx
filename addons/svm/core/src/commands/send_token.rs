@@ -1,11 +1,10 @@
 use std::collections::{HashMap, VecDeque};
 use std::str::FromStr;
 
+use crate::codec::transaction::new_unsigned_v1_transaction;
 use solana_client::rpc_client::RpcClient;
 use solana_instruction::Instruction;
-use solana_message::Message;
 use solana_pubkey::Pubkey;
-use solana_transaction::Transaction;
 use spl_token_2022_interface::{extension::StateWithExtensions, state::Mint};
 use txtx_addon_kit::channel;
 use txtx_addon_kit::futures::future;
@@ -471,17 +470,20 @@ impl CommandImplementation for SendToken {
         )
         .map_err(|e| (signers.clone(), signer_state.clone(), e))?;
 
-        let mut message =
-            Message::new(&instructions.into_iter().collect::<Vec<_>>(), Some(&authority_pubkey));
-
-        message.recent_blockhash = client.get_latest_blockhash().map_err(|e| {
+        let blockhash = client.get_latest_blockhash().map_err(|e| {
             (
                 signers.clone(),
                 signer_state.clone(),
                 diagnosed_error!("failed to retrieve latest blockhash: {}", e.to_string()),
             )
         })?;
-        let transaction = SvmValue::transaction(&Transaction::new_unsigned(message))
+        let transaction = new_unsigned_v1_transaction(
+            &instructions.into_iter().collect::<Vec<_>>(),
+            Some(&authority_pubkey),
+            blockhash,
+        )
+        .map_err(|e| (signers.clone(), signer_state.clone(), e))?;
+        let transaction = SvmValue::transaction(&transaction)
             .map_err(|diag| (signers.clone(), signer_state.clone(), diag))?;
 
         let mut args = args.clone();

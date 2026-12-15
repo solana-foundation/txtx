@@ -2,7 +2,6 @@ use std::collections::HashMap;
 
 use solana_client::rpc_client::RpcClient;
 use solana_signature::Signature;
-use solana_transaction::Transaction;
 use txtx_addon_kit::channel;
 use txtx_addon_kit::constants::{
     META_DESCRIPTION, SIGNED_TRANSACTION_BYTES, THIRD_PARTY_SIGNATURE_STATUS,
@@ -554,11 +553,10 @@ impl SignerImplementation for SvmSecretKey {
                 })?;
 
                 let inner_transaction = {
-                    let mut transaction: Transaction =
-                        build_transaction_from_svm_value(&payload)
-                            .map_err(|e| (signers.clone(), signer_state.clone(), e))?;
+                    let mut transaction = build_transaction_from_svm_value(&payload)
+                        .map_err(|e| (signers.clone(), signer_state.clone(), e))?;
 
-                    transaction.message.recent_blockhash = blockhash;
+                    transaction.message.set_recent_blockhash(blockhash);
                     transaction
                 };
 
@@ -568,7 +566,7 @@ impl SignerImplementation for SvmSecretKey {
                         construct_did,
                         &initiator_pubkey,
                         &rent_payer_pubkey,
-                        inner_transaction.message,
+                        &inner_transaction.message,
                     )
                     .map_err(|e| (signers.clone(), signer_state.clone(), e))?;
 

@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
-use solana_message::Message;
 use solana_instruction::Instruction;
+use solana_message::VersionedMessage;
 use txtx_addon_kit::{
     hex,
     types::{
@@ -11,10 +11,10 @@ use txtx_addon_kit::{
     },
 };
 
-pub fn message_to_formatted_tx(message: &Message) -> Value {
+pub fn message_to_formatted_tx(message: &VersionedMessage) -> Value {
     let mut instructions = Vec::new();
-    let message_account_keys = message.account_keys.clone();
-    for instruction in message.instructions.iter() {
+    let message_account_keys = message.static_account_keys();
+    for instruction in message.instructions().iter() {
         let Some(account) = message_account_keys.get(instruction.program_id_index as usize) else {
             continue;
         };
@@ -29,7 +29,13 @@ pub fn message_to_formatted_tx(message: &Message) -> Value {
                     ObjectType::from([
                         ("pubkey", Value::string(pubkey.to_string())),
                         ("is_signer", Value::bool(message.is_signer(*a as usize))),
-                        ("is_writable", Value::bool(message.is_maybe_writable(*a as usize, None))),
+                        (
+                            "is_writable",
+                            Value::bool(message.is_maybe_writable_with_reserved_addresses(
+                                *a as usize,
+                                None::<&std::collections::HashSet<_>>,
+                            )),
+                        ),
                     ])
                     .to_value(),
                 )
@@ -48,9 +54,9 @@ pub fn message_to_formatted_tx(message: &Message) -> Value {
     }
     message_data_to_formatted_value(
         &instructions,
-        message.header.num_required_signatures,
-        message.header.num_readonly_signed_accounts,
-        message.header.num_readonly_unsigned_accounts,
+        message.header().num_required_signatures,
+        message.header().num_readonly_signed_accounts,
+        message.header().num_readonly_unsigned_accounts,
     )
 }
 

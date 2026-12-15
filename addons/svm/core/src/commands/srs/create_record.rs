@@ -1,8 +1,8 @@
+use crate::codec::transaction::new_unsigned_v1_transaction;
 use borsh::BorshDeserialize;
 use kaigan::types::{RemainderStr, RemainderVec};
 use solana_client::rpc_client::RpcClient;
 use solana_commitment_config::CommitmentConfig;
-use solana_message::Message;
 use solana_pubkey::Pubkey;
 use solana_record_service_client::accounts::{Class, Record};
 use solana_record_service_client::instructions::{
@@ -10,7 +10,6 @@ use solana_record_service_client::instructions::{
 };
 use solana_record_service_client::programs::SOLANA_RECORD_SERVICE_ID;
 use solana_sdk_ids::system_program;
-use solana_transaction::Transaction;
 use std::collections::HashMap;
 use std::future;
 use std::ops::Deref;
@@ -482,20 +481,21 @@ impl CommandImplementation for ProcessInstructions {
                 }
             }
 
-            let mut message = Message::new(&instructions, None);
-            message.recent_blockhash = client.get_latest_blockhash().map_err(|e| {
+            let blockhash = client.get_latest_blockhash().map_err(|e| {
                 (
                     signers.clone(),
                     owner_signer_state.clone(),
                     diagnosed_error!("failed to get latest blockhash: {e}"),
                 )
             })?;
+            let transaction = new_unsigned_v1_transaction(&instructions, None, blockhash)
+                .map_err(|e| (signers.clone(), owner_signer_state.clone(), e))?;
 
             let formatted_transaction = message_data_to_formatted_value(
                 &formatted_instructions,
-                message.header.num_required_signatures,
-                message.header.num_readonly_signed_accounts,
-                message.header.num_readonly_unsigned_accounts,
+                transaction.message.header().num_required_signatures,
+                transaction.message.header().num_readonly_signed_accounts,
+                transaction.message.header().num_readonly_unsigned_accounts,
             );
 
             let meta_description = get_formatted_transaction_meta_description(
@@ -504,7 +504,7 @@ impl CommandImplementation for ProcessInstructions {
                 signers_instances,
             );
 
-            let transaction = SvmValue::transaction(&Transaction::new_unsigned(message))
+            let transaction = SvmValue::transaction(&transaction)
                 .map_err(|e| (signers.clone(), owner_signer_state.clone(), e))?;
 
             let mut args = args.clone();

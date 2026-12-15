@@ -11,12 +11,12 @@ categories = { workspace = true }
 [dependencies]
 borsh = "1.5.1"
 bs58 = "0.5.0"
-solana-pubkey = { version = "3.0.0", features = ["serde", "borsh"] }
-solana-clock = { version = "3.0.0", features = ["serde"] }
-solana-message = { version = "3.0.0", features = ["serde"] }
-solana-keypair = { version = "3.0.0" }
-solana-signature = { version = "3.0.0", features = ["serde"] }
-solana-transaction = { version = "3.0.0", features = ["serde", "bincode"] }
+solana-pubkey = { version = "4.4.0", features = ["serde", "borsh"] }
+solana-clock = { version = "4.0.0", features = ["serde"] }
+solana-message = { version = "6.0.0", features = ["serde"] }
+solana-keypair = { version = "4.0.1" }
+solana-signature = { version = "3.6.0", features = ["serde"] }
+solana-transaction = { version = "6.0.0", features = ["serde"] }
 anchor-lang-idl = { version = "0.1.2", features = ["convert"] }
 txtx-addon-kit = { workspace = true, default-features = false }
 # txtx-addon-kit = { version = "0.2.6" }

@@ -234,8 +234,8 @@ pub fn run_signed_execution(
                         // and the new signatures were signed with a different blockhash,
                         // we'll return an error
                         if participant_has_signed
-                            && partial_signed_tx.message.recent_blockhash
-                                != combined_transaction.message.recent_blockhash
+                            && *partial_signed_tx.message.recent_blockhash()
+                                != *combined_transaction.message.recent_blockhash()
                         {
                             return Err((
                                 new_signers.clone(),
@@ -246,16 +246,17 @@ pub fn run_signed_execution(
                             ));
                         }
 
-                        blockhash = Some(partial_signed_tx.message.recent_blockhash.clone());
+                        blockhash = Some(*partial_signed_tx.message.recent_blockhash());
 
                         // if this is the first time we're adding signatures to the combined transaction,
                         // and the new signatures were signed with a different blockhash,
                         // we'll update the combined transaction to match the updated blockhash
-                        if partial_signed_tx.message.recent_blockhash
-                            != combined_transaction.message.recent_blockhash
+                        if *partial_signed_tx.message.recent_blockhash()
+                            != *combined_transaction.message.recent_blockhash()
                         {
-                            combined_transaction.message.recent_blockhash =
-                                partial_signed_tx.message.recent_blockhash;
+                            combined_transaction.message.set_recent_blockhash(
+                                *partial_signed_tx.message.recent_blockhash(),
+                            );
                         }
 
                         // add the new signatures to the combined transaction

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use solana_client::rpc_client::RpcClient;
 use solana_client::rpc_config::RpcSendTransactionConfig;
 use solana_commitment_config::{CommitmentConfig, CommitmentLevel};
-use solana_transaction_rpc::Transaction;
+use solana_transaction::versioned::VersionedTransaction;
 use txtx_addon_kit::channel;
 use txtx_addon_kit::constants::SIGNED_TRANSACTION_BYTES;
 use txtx_addon_kit::types::commands::CommandExecutionResult;
@@ -125,10 +125,9 @@ pub fn send_transaction(
     Ok(signature.to_string())
 }
 
-fn deserialize_transaction(transaction_bytes: &[u8]) -> Result<Transaction, Diagnostic> {
-    serde_json::from_slice(transaction_bytes).map_err(|e| {
-        diagnosed_error!("unable to deserialize transaction from bytes ({})", e.to_string())
-    })
+fn deserialize_transaction(transaction_bytes: &[u8]) -> Result<VersionedTransaction, Diagnostic> {
+    txtx_addon_network_svm_types::transaction::from_json_slice(transaction_bytes)
+        .map_err(|e| diagnosed_error!("unable to deserialize transaction from bytes ({e})"))
 }
 
 #[cfg(test)]
@@ -156,9 +155,6 @@ mod tests {
 
         let transaction = deserialize_transaction(&transaction_bytes).unwrap();
 
-        assert_eq!(
-            serde_json::to_value(transaction).unwrap(),
-            serde_json::to_value(legacy_transaction).unwrap()
-        );
+        assert_eq!(transaction, legacy_transaction.into());
     }
 }

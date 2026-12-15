@@ -2,9 +2,10 @@ use crate::codec::DeploymentTransaction;
 use crate::typing::{
     SVM_CLOSE_TEMP_AUTHORITY_TRANSACTION_PARTS, SVM_DEPLOYMENT_TRANSACTION, SVM_TRANSACTION,
 };
-use solana_transaction::Transaction;
+use solana_transaction::versioned::VersionedTransaction;
 use txtx_addon_kit::hex;
 use txtx_addon_kit::types::{diagnostics::Diagnostic, types::Value};
+use txtx_addon_network_svm_types::transaction::from_json_slice;
 
 fn is_hex(str: &str) -> bool {
     decode_hex(str).map(|_| true).unwrap_or(false)
@@ -16,20 +17,20 @@ pub fn decode_hex(str: &str) -> Result<Vec<u8>, Diagnostic> {
         .map_err(|e| diagnosed_error!("string '{}' could not be decoded to hex bytes: {}", str, e))
 }
 
-pub fn build_transaction_from_svm_value(value: &Value) -> Result<Transaction, Diagnostic> {
+pub fn build_transaction_from_svm_value(value: &Value) -> Result<VersionedTransaction, Diagnostic> {
     match value {
         Value::String(s) => {
             if is_hex(s) {
                 let hex = decode_hex(s)?;
-                return serde_json::from_slice(&hex)
+                return from_json_slice(&hex)
                     .map_err(|e| diagnosed_error!("could not deserialize transaction: {e}"));
             }
-            return serde_json::from_str(s)
+            return from_json_slice(s.as_bytes())
                 .map_err(|e| diagnosed_error!("could not deserialize transaction: {e}"));
         }
         Value::Addon(addon_data) => {
             if addon_data.id == SVM_TRANSACTION {
-                return serde_json::from_slice(&addon_data.bytes)
+                return from_json_slice(&addon_data.bytes)
                     .map_err(|e| diagnosed_error!("could not deserialize transaction: {e}"));
             } else if addon_data.id == SVM_DEPLOYMENT_TRANSACTION
                 || addon_data.id == SVM_CLOSE_TEMP_AUTHORITY_TRANSACTION_PARTS
