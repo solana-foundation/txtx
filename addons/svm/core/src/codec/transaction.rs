@@ -220,8 +220,19 @@ mod tests {
             assert_eq!(wire_bytes, wincode::serialize(&transaction).unwrap());
             assert_eq!(from_bytes(&wire_bytes).unwrap(), transaction);
             // Values written by earlier txtx versions hold JSON.
-            assert_eq!(from_bytes(&to_json_vec(&transaction).unwrap()).unwrap(), transaction);
+            let json = to_json_vec(&transaction).unwrap();
+            assert_eq!(from_bytes(&json).unwrap(), transaction);
+            // Hand-written JSON inputs may start with whitespace.
+            assert_eq!(from_bytes(&[b" \n\t", json.as_slice()].concat()).unwrap(), transaction);
         }
+
+        // Input that is neither encoding reports the wire-format error.
+        assert_eq!(
+            from_bytes(b"not a transaction").unwrap_err(),
+            wincode::deserialize::<VersionedTransaction>(b"not a transaction")
+                .unwrap_err()
+                .to_string()
+        );
     }
 
     /// The supervisor UI decodes this same transaction in its codec tests

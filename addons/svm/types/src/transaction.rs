@@ -17,13 +17,20 @@ pub fn to_wire_bytes(transaction: &VersionedTransaction) -> Result<Vec<u8>, Stri
 }
 
 /// Decodes a transaction from its wire format or from the JSON encoding of
-/// [to_json_vec].
+/// [to_json_vec]. JSON may be preceded by whitespace.
 pub fn from_bytes(bytes: &[u8]) -> Result<VersionedTransaction, String> {
-    // No wire-format transaction starts with `{`: legacy and v0 transactions start with
-    // their signature count, which a 1232 byte transaction keeps far below 0x7b, and v1
-    // transactions start with the version byte 0x81.
-    if bytes.first() == Some(&b'{') {
-        return from_json_slice(bytes);
+    let looks_like_json = bytes.iter().find(|byte| !byte.is_ascii_whitespace()) == Some(&b'{');
+    if looks_like_json {
+        match from_json_slice(bytes) {
+            Ok(transaction) => return Ok(transaction),
+            // No wire-format transaction starts with `{`: legacy and v0 transactions
+            // start with their signature count, which a 1232 byte transaction keeps
+            // far below 0x7b, and v1 transactions start with the version byte 0x81.
+            Err(e) if bytes.first() == Some(&b'{') => return Err(e),
+            // Tabs and newlines are also valid signature counts, so input that starts
+            // with whitespace and is not JSON may still be a wire-format transaction.
+            Err(_) => {}
+        }
     }
     wincode::deserialize(bytes).map_err(|e| e.to_string())
 }
