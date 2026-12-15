@@ -18,7 +18,6 @@ txtx-addon-kit = { workspace = true }
 txtx-lsp = { path = "../txtx-lsp" }
 txtx-supervisor-ui = { workspace = true, optional = true }
 txtx-addon-network-svm = { workspace = true }
-txtx-addon-network-evm = { workspace = true }
 txtx-gql = { workspace = true }
 hiro-system-kit = "0.3.1"
 clap = { version = "4.4.6", features = ["derive"], optional = true }

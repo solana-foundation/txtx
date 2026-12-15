@@ -95,7 +95,7 @@ impl RunbookBuilder {
     /// 
     /// let manifest = create_test_manifest();
     /// let result = RunbookBuilder::new()
-    ///     .action("deploy", "evm::deploy_contract")
+    ///     .action("deploy", "svm::deploy_program")
     ///         .input("signer", "signer.undefined")  // Linter will catch this!
     ///     .validate_with_linter(Some(manifest), Some("production".to_string()));
     ///
@@ -285,8 +285,8 @@ mod tests {
     fn test_linter_catches_undefined_signer() {
         // This test would fail with HCL-only validation but passes with linter
         let result = RunbookBuilder::new()
-            .addon("evm", vec![])
-            .action("deploy", "evm::deploy_contract")
+            .addon("svm", vec![])
+            .action("deploy", "svm::deploy_program")
             .input("signer", "signer.undefined_signer")
             .validate_with_linter(None, None);
 
@@ -299,11 +299,11 @@ mod tests {
     // fn test_linter_validates_action_outputs() {
     //     // Test that linter catches invalid field access
     //     let result = RunbookBuilder::new()
-    //         .addon("evm", vec![])
-    //         .action("send", "evm::send_eth")
+    //         .addon("svm", vec![])
+    //         .action("send", "svm::send_sol")
     //             .input("to", "0x123")
     //             .input("value", "1000")
-    //         .output("bad", "action.send.invalid_field")  // send_eth only has tx_hash
+    //         .output("bad", "action.send.invalid_field")  // send_sol only has signature
     //         .validate_with_linter(None, None);
 
     //     assert_validation_error!(result, "Field 'invalid_field' does not exist");
@@ -329,12 +329,13 @@ mod tests {
     fn test_hcl_vs_linter_validation() {
         // Test case 1: Valid runbook that passes HCL validation  
         let mut runbook_valid = RunbookBuilder::new()
-            .addon("evm", vec![("chain_id", "1")])
-            .signer("deployer", "evm::web_wallet", vec![])
-            .action("send", "evm::send_eth")
+            .addon("svm", vec![("network_id", "\"localnet\"")])
+            .signer("deployer", "svm::web_wallet", vec![])
+            .action("send", "svm::send_sol")
             .input("signer", "signer.deployer")
-            .input("recipient_address", "0x1234567890123456789012345678901234567890")
-            .input("amount", "1000000000000000000"); // 1 ETH in wei
+            .input("recipient", "11111111111111111111111111111111")
+            .input("amount", "1000000000") // 1 SOL in lamports
+            .input("rpc_api_url", "\"http://127.0.0.1:8899\"");
 
         // HCL validation should pass for valid runbook
         let hcl_result = runbook_valid.validate();
@@ -355,11 +356,11 @@ mod tests {
         
         // Test case 2: Runbook with undefined signer - linter catches this
         let mut runbook_with_undefined = RunbookBuilder::new()
-            .addon("evm", vec![("chain_id", "1")])
+            .addon("svm", vec![("network_id", "\"localnet\"")])
             // Note: no signer defined
-            .action("send", "evm::send_eth")
+            .action("send", "svm::send_sol")
             .input("signer", "signer.undefined") // This signer doesn't exist
-            .input("recipient_address", "0x1234567890123456789012345678901234567890")
+            .input("recipient", "11111111111111111111111111111111")
             .input("amount", "1000000000000000000");
 
         // HCL validation might pass (depends on implementation)

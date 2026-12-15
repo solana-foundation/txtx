@@ -33,11 +33,6 @@ jobs:
   #         rustup target add wasm32-unknown-unknown --toolchain "$RUST_TOOLCHAIN"
   #         echo "RUST_VERSION_HASH=$(rustc --version | sha256sum | awk '{print $1}')" >> $GITHUB_ENV
 
-  #     - name: Install Foundry
-  #       uses: foundry-rs/foundry-toolchain@v1
-  #       with:
-  #         version: "1.5.1"
-
   #     - name: Cache cargo
   #       uses: actions/cache@v3
   #       with:
@@ -67,18 +62,13 @@ jobs:
           rustup target add wasm32-unknown-unknown --toolchain "$RUST_TOOLCHAIN"
           echo "RUST_VERSION_HASH=$(rustc --version | sha256sum | awk '{print $1}')" >> $GITHUB_ENV
 
-      - name: Install Foundry
-        uses: foundry-rs/foundry-toolchain@v1
-        with:
-          version: "1.5.1"
-
       - name: Cache cargo
         uses: actions/cache@v3
         with:
           path: |
             ~/.cargo/
             ./target/wasm32-unknown-unknown/release/
-          key: ${{ runner.os }}-rust-${{ env.RUST_VERSION_HASH }}-cargo-${{ hashFiles('./Cargo.lock', './crates/txtx-cli/build.rs', 'addons/evm/src/contracts/**') }}
+          key: ${{ runner.os }}-rust-${{ env.RUST_VERSION_HASH }}-cargo-${{ hashFiles('./Cargo.lock', './crates/txtx-cli/build.rs') }}
 
       - name: Build Project
         run: cargo build --workspace --release --features txtx-supervisor-ui/bypass_supervisor_build

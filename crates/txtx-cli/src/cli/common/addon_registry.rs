@@ -5,7 +5,6 @@
 //! access to addon specifications.
 
 use std::sync::Arc;
-use txtx_addon_network_evm::EvmNetworkAddon;
 use txtx_addon_network_svm::SvmNetworkAddon;
 use txtx_core::kit::Addon;
 use txtx_core::std::StdAddon;
@@ -14,7 +13,6 @@ use txtx_core::std::StdAddon;
 pub fn get_all_addons() -> Arc<Vec<Box<dyn Addon>>> {
     let addons: Vec<Box<dyn Addon>> = vec![
         Box::new(StdAddon::new()),
-        Box::new(EvmNetworkAddon::new()),
         Box::new(SvmNetworkAddon::new()),
     ];
 

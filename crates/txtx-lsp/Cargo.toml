@@ -16,7 +16,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1.0"
 txtx-addon-kit = { workspace = true, default-features = false }
 txtx-core = { workspace = true, default-features = false }
-txtx-addon-network-evm = { workspace = true }
+txtx-addon-network-svm = { workspace = true }
 
 # WASM
 console_error_panic_hook = { version = "0.1", optional = true }
@@ -29,7 +29,7 @@ web-sys = { version = "0.3", features = ["console"], optional = true }
 [features]
 default = [
   "txtx-core/default",
-  "txtx-addon-network-evm/default",
+  "txtx-addon-network-svm/default",
 ]
 wasm = [
   "wasm-bindgen",
@@ -39,7 +39,7 @@ wasm = [
   "web-sys",
   "console_error_panic_hook",
   "txtx-core/wasm",
-  "txtx-addon-network-evm/wasm",
+  "txtx-addon-network-svm/wasm",
 ]
 
 [lib]

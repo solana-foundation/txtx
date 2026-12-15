@@ -121,10 +121,10 @@ pub fn warning_codes(result: &ValidationResult) -> Vec<Option<&str>> {
     result.warnings.iter().map(|w| w.code.as_deref()).collect()
 }
 
-pub fn evm_builder_with_signer() -> RunbookBuilder {
+pub fn svm_builder_with_signer() -> RunbookBuilder {
     RunbookBuilder::new()
-        .addon("evm", vec![("rpc_api_url", "\"https://eth.example.com\"")])
-        .signer("operator", "evm::private_key", vec![("private_key", "0x1234")])
+        .addon("svm", vec![("rpc_api_url", "\"https://rpc.example.com\"")])
+        .signer("operator", "svm::secret_key", vec![("secret_key", "0x1234")])
 }
 
 pub fn validate_with_env(content: &str, env_name: &str, vars: Vec<(&str, &str)>) -> ValidationResult {
@@ -159,16 +159,16 @@ mod lint_fixture_tests {
     // Expected errors:
     // - Undefined signer reference
     // - Invalid parameter names 'to' and 'value'
-    // - Missing required parameter 'recipient_address'
+    // - Missing required parameter 'recipient'
     // - Invalid field access 'from' on action
     #[test]
     fn test_lint_simple_with_builder() {
         let mut builder = RunbookBuilder::new()
-            .action("send", "evm::send_eth")
+            .action("send", "svm::send_sol")
             .input("signer", "signer.undefined_signer") // ERROR: signer not defined
             .input("to", "0x123")  // ERROR: invalid parameter name
             .input("value", "1000") // ERROR: invalid parameter name
-            .output("bad", "action.send.from"); // ERROR: send_eth only outputs 'tx_hash'
+            .output("bad", "action.send.from"); // ERROR: send_sol only outputs 'signature'
 
         let result = builder.validate();
 
@@ -197,21 +197,23 @@ mod lint_fixture_tests {
     // Valid runbook with correct parameter names
     #[test]
     fn test_lint_valid_with_builder() {
-        let mut builder = evm_builder_with_signer()
+        let mut builder = svm_builder_with_signer()
             // Action 1 with CORRECT parameter names
-            .action("action1", "evm::send_eth")
+            .action("action1", "svm::send_sol")
             .input("signer", "signer.operator")  // Correct: 'signer' not 'from'
-            .input("recipient_address", "0x456")  // Correct: 'recipient_address' not 'to'
+            .input("recipient", "0x456")  // Correct: 'recipient' not 'to'
             .input("amount", "1000")  // Correct: 'amount' not 'value'
+            .input("rpc_api_url", "\"http://127.0.0.1:8899\"")
             // Action 2 references action1 (forward reference is OK)
-            .action("action2", "evm::send_eth")
+            .action("action2", "svm::send_sol")
             .input("signer", "signer.operator")  // Correct: 'signer' not 'from'
-            .input("recipient_address", "0x789")  // Correct: 'recipient_address' not 'to'
+            .input("recipient", "0x789")  // Correct: 'recipient' not 'to'
             .input("amount", "2000")  // Correct: 'amount' not 'value'
-            // Note: depends_on is not a valid parameter for send_eth
+            .input("rpc_api_url", "\"http://127.0.0.1:8899\"")
+            // Note: depends_on is not a valid parameter for send_sol
             // Output references both actions
-            .output("tx1", "action.action1.tx_hash")
-            .output("tx2", "action.action2.tx_hash");
+            .output("tx1", "action.action1.signature")
+            .output("tx2", "action.action2.signature");
 
         let result = builder.validate();
         assert_validation_passes!(result);
@@ -225,11 +227,11 @@ mod lint_fixture_tests {
     #[test]
     fn test_lint_two_pass_with_builder() {
         let mut builder = RunbookBuilder::new()
-            .addon("evm", vec![])
-            .action("first", "evm::send_eth")
-            .input("to", "0x123")  // ERROR: should be 'recipient_address'
+            .addon("svm", vec![])
+            .action("first", "svm::send_sol")
+            .input("to", "0x123")  // ERROR: should be 'recipient'
             .input("value", "1000") // ERROR: should be 'amount'
-            .output("result", "action.second.tx_hash"); // ERROR: 'second' action not defined
+            .output("result", "action.second.signature"); // ERROR: 'second' action not defined
 
         let result = builder.validate();
 
@@ -256,7 +258,7 @@ mod lint_fixture_tests {
     #[test]
     fn test_lint_unknown_action_type_with_builder() {
         let mut builder =
-            RunbookBuilder::new().addon("evm", vec![]).action("test", "evm::unknown_action"); // ERROR: unknown action type
+            RunbookBuilder::new().addon("svm", vec![]).action("test", "svm::unknown_action"); // ERROR: unknown action type
 
         let result = builder.validate();
 
@@ -272,17 +274,17 @@ mod lint_fixture_tests {
         // Lint mode now uses the same HCL validator as production
         let mut builder = RunbookBuilder::new()
             .with_content(r#"
-                addon "evm" {}
+                addon "svm" {}
                 
                 flow "deploy" {
                     some_var = "test"
                 }
                 
-                signer "test_signer" "evm::secret_key" {
+                signer "test_signer" "svm::secret_key" {
                     secret_key = "0x1234567890123456789012345678901234567890123456789012345678901234"
                 }
                 
-                action "send" "evm::send_eth" {
+                action "send" "svm::send_sol" {
                     signer = signer.test_signer
                     to = flow.undefined_var  // ERROR: undefined flow variable
                     value = "1000"
@@ -298,16 +300,16 @@ mod lint_fixture_tests {
     #[test]
     fn test_lint_multiple_errors_with_builder() {
         let mut builder = RunbookBuilder::new()
-            .addon("evm", vec![])
+            .addon("svm", vec![])
             // Multiple errors in one runbook
-            .action("send1", "evm::send_eth")
+            .action("send1", "svm::send_sol")
             .input("signer", "signer.missing") // ERROR: undefined signer
             .input("to", "0x123")
             .input("value", "1000")
-            .action("send2", "evm::invalid_action") // ERROR: invalid action type
+            .action("send2", "svm::invalid_action") // ERROR: invalid action type
             .input("param", "value")
             .output("bad1", "action.send1.invalid") // ERROR: invalid field
-            .output("bad2", "action.missing.tx_hash"); // ERROR: undefined action
+            .output("bad2", "action.missing.signature"); // ERROR: undefined action
 
         let result = builder.validate();
 
@@ -517,17 +519,18 @@ output "key" {
     #[test]
     fn test_lint_forward_references_with_builder() {
         let mut builder = RunbookBuilder::new()
-            .addon("evm", vec![])
-            .signer("deployer", "evm::private_key", vec![("private_key", "0x123")])
+            .addon("svm", vec![])
+            .signer("deployer", "svm::secret_key", vec![("secret_key", "0x1234")])
             // Action 1 references action2 (forward reference)
-            .action("action1", "evm::send_eth")
+            .action("action1", "svm::send_sol")
             .input("signer", "signer.deployer")
-            .input("recipient_address", "action.action2.contract_address") // Forward ref
+            .input("recipient", "action.action2.program_id") // Forward ref
             .input("amount", "1000")
+            .input("rpc_api_url", "\"http://127.0.0.1:8899\"")
             // Action 2 defined after action1
-            .action("action2", "evm::deploy_contract")
-            .input("contract", r#"{"bytecode": "0x6080604052"}"#)
-            .input("signer", "signer.deployer");
+            .action("action2", "svm::deploy_program")
+            .input("program", "\"target/deploy/program.so\"")
+            .input("authority", "signer.deployer");
 
         let result = builder.validate();
         assert_validation_passes!(result);
@@ -599,17 +602,17 @@ output "bad" {
     fn test_circular_dependency_in_actions() {
         // Test circular dependencies between actions
         let content = r#"
-addon "evm" {
-    chain_id = 1
-    rpc_url = "https://eth.public-rpc.com"
+addon "svm" {
+    network_id = "localnet"
+    rpc_api_url = "http://127.0.0.1:8899"
 }
 
-action "action_a" "evm::sign_transaction" {
+action "action_a" "svm::sign_transaction" {
     signer = action.action_b.signer
     bytes = "0x1234"
 }
 
-action "action_b" "evm::sign_transaction" {
+action "action_b" "svm::sign_transaction" {
     signer = action.action_a.signer
     bytes = "0x5678"
 }
@@ -970,38 +973,39 @@ output "result" {
         // The HCL validator implements this via validate_action_field_access()
         // which ensures action.X.Y references only access fields that exist in the action's output schema
 
-        // Test 1: Valid field access - deploy_contract has contract_address
+        // Test 1: Valid field access - deploy_program has program_id
         let mut builder = RunbookBuilder::new()
-            .addon("evm", vec![])
-            .signer("deployer", "evm::private_key", vec![("private_key", "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80")])
-            .action("deploy", "evm::deploy_contract")
-                .input("contract", r#"{"bytecode": "0x6080604052", "abi": "[{\"type\":\"constructor\"}]"}"#)
-                .input("signer", "signer.deployer")
-            .output("address", "action.deploy.contract_address");
+            .addon("svm", vec![])
+            .signer("deployer", "svm::secret_key", vec![("secret_key", "0x1234")])
+            .action("deploy", "svm::deploy_program")
+                .input("program", "\"target/deploy/program.so\"")
+                .input("authority", "signer.deployer")
+            .output("address", "action.deploy.program_id");
 
         let result = builder.validate();
         assert_validation_passes!(result);
 
-        // Test 2: Invalid field access - send_eth doesn't have contract_address
+        // Test 2: Invalid field access - send_sol doesn't have program_id
         let mut builder2 = RunbookBuilder::new()
-            .addon("evm", vec![])
-            .signer("sender", "evm::private_key", vec![("private_key", "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80")])
-            .action("send", "evm::send_eth")
+            .addon("svm", vec![])
+            .signer("sender", "svm::secret_key", vec![("secret_key", "0x1234")])
+            .action("send", "svm::send_sol")
                 .input("signer", "signer.sender")
-                .input("recipient_address", "0x1234567890123456789012345678901234567890")
+                .input("recipient", "11111111111111111111111111111111")
                 .input("amount", "1000")
-            .output("invalid", "action.send.contract_address");  // send_eth doesn't have contract_address!
+                .input("rpc_api_url", "\"http://127.0.0.1:8899\"")
+            .output("invalid", "action.send.program_id");  // send_sol doesn't have program_id!
 
         let result2 = builder2.validate();
-        assert!(!result2.success, "Should fail - send_eth doesn't output contract_address");
-        assert_validation_error!(result2, "contract_address");
+        assert!(!result2.success, "Should fail - send_sol doesn't output program_id");
+        assert_validation_error!(result2, "program_id");
         assert_validation_error!(result2, "does not exist");
 
         // The error message should indicate available outputs
         let error = result2.errors.iter()
-            .find(|e| e.message.contains("contract_address"))
-            .expect("Should have error about contract_address");
-        assert!(error.message.contains("tx_hash"), "Error should list available outputs like tx_hash");
+            .find(|e| e.message.contains("program_id"))
+            .expect("Should have error about program_id");
+        assert!(error.message.contains("signature"), "Error should list available outputs like signature");
     }
 }
 

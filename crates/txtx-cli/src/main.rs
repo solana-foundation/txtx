@@ -1,4 +1,3 @@
-use txtx_addon_network_evm::EvmNetworkAddon;
 use txtx_addon_network_svm::SvmNetworkAddon;
 use txtx_core::{kit::Addon, std::StdAddon};
 
@@ -16,7 +15,6 @@ pub fn get_available_addons() -> Vec<Box<dyn Addon>> {
     vec![
         Box::new(StdAddon::new()),
         Box::new(SvmNetworkAddon::new()),
-        Box::new(EvmNetworkAddon::new()),
     ]
 }
 
