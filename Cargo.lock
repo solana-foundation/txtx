@@ -8245,6 +8245,7 @@ version = "5.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3e429812a07f338b834f5fb14ecacc94750e1c3efcc6af8ad8d6c22ffc526af0"
 dependencies = [
+ "bincode",
  "serde",
  "serde_derive",
  "solana-account",
@@ -11027,6 +11028,7 @@ dependencies = [
  "solana-client",
  "solana-clock 4.0.0",
  "solana-commitment-config",
+ "solana-feature-gate-interface",
  "solana-hash 4.7.0",
  "solana-instruction 4.0.0",
  "solana-keypair",

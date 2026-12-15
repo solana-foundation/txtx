@@ -1355,7 +1355,8 @@ impl UpgradeableProgramDeployer {
         };
 
         let mut write_transactions = vec![];
-        let chunk_size = calculate_max_chunk_size(&create_msg)?;
+        let chunk_size =
+            calculate_max_chunk_size(&create_msg, loader_accepts_unbound_writes(&self.rpc_client))?;
 
         let chunks = self.binary.chunks(chunk_size).collect::<Vec<_>>();
 
@@ -1659,12 +1660,40 @@ fn create_ephemeral_keypair() -> (usize, Mnemonic, Keypair) {
 /// the instruction tag, the offset, and the length of the bytes.
 const WRITE_INSTRUCTION_HEADER_LEN: usize = 16;
 
+/// The feature that lifts the loader's size limit on write instruction data.
+const UNBOUND_LOADER_V3_INSTRUCTION_DATA_FEATURE: Pubkey =
+    Pubkey::from_str_const("4HTm1B9tzg93rPyNdTBuaYXGE23zKuLQgaKKXbjYG3rf");
+
+/// Returns whether the network's loader accepts write instructions with more data
+/// than fits in a legacy packet, which it does once the
+/// `unbound_loader_v3_instruction_data` feature is active.
+///
+/// Returns `false` if the feature's state cannot be fetched.
+fn loader_accepts_unbound_writes(rpc_client: &RpcClient) -> bool {
+    rpc_client
+        .get_account_with_commitment(
+            &UNBOUND_LOADER_V3_INSTRUCTION_DATA_FEATURE,
+            CommitmentConfig::confirmed(),
+        )
+        .ok()
+        .and_then(|response| response.value)
+        .is_some_and(|account| feature_is_active(&account))
+}
+
+/// Returns whether `account` is a feature account whose feature has been activated.
+fn feature_is_active(account: &solana_account::Account) -> bool {
+    solana_feature_gate_interface::from_account(account)
+        .is_some_and(|feature| feature.activated_at.is_some())
+}
+
 /// Returns the largest number of program bytes a single buffer write transaction
-/// built by `create_msg` can carry. The transaction stays within the transaction
-/// size limit and its write instruction within the size the loader accepts.
+/// built by `create_msg` can carry without exceeding the transaction size limit.
+///
+/// Unless `unbound_writes` is set, the write instruction's data is also kept within
+/// the size of a legacy packet. See [loader_accepts_unbound_writes].
 ///
 /// Adapted from solana cli: https://github.com/txtx/solana/blob/8116c10021f09c806159852f65d37ffe6d5a118e/cli/src/program.rs#L2386
-fn calculate_max_chunk_size<F>(create_msg: &F) -> Result<usize, Diagnostic>
+fn calculate_max_chunk_size<F>(create_msg: &F, unbound_writes: bool) -> Result<usize, Diagnostic>
 where
     F: Fn(u32, Vec<u8>) -> Result<VersionedMessage, Diagnostic>,
 {
@@ -1675,9 +1704,9 @@ where
     let transaction_room = max_transaction_size(&baseline_msg)
         .saturating_sub(tx_size)
         .saturating_sub(length_prefix_growth);
-    // The loader rejects write instructions whose data is larger than a legacy packet
-    // until the `unbound_loader_v3_instruction_data` feature is active, so a v1
-    // transaction cannot fill its 4096 bytes with program data.
+    if unbound_writes {
+        return Ok(transaction_room);
+    }
     let loader_room = solana_packet::PACKET_DATA_SIZE.saturating_sub(WRITE_INSTRUCTION_HEADER_LEN);
     Ok(transaction_room.min(loader_room))
 }
@@ -1767,9 +1796,9 @@ mod tests {
     use super::*;
 
     /// The loader fails writes with "invalid instruction data" when the instruction
-    /// data is larger than a legacy packet, even though a v1 transaction has room for
-    /// more. Deployments failed at the first buffer write when chunks filled the
-    /// whole v1 transaction.
+    /// data is larger than a legacy packet, unless the network has activated the
+    /// feature that lifts the limit. Deployments failed at the first buffer write when
+    /// chunks filled the whole v1 transaction on a network without the feature.
     #[test]
     fn buffer_write_chunks_fit_the_loader_instruction_limit() {
         let buffer = Pubkey::new_unique();
@@ -1779,10 +1808,30 @@ mod tests {
             compile_v1_message(&[instruction], Some(&authority), Hash::new_unique())
         };
 
-        let chunk_size = calculate_max_chunk_size(&create_msg).unwrap();
-        let message = create_msg(0, vec![0; chunk_size]).unwrap();
-
+        let bound_chunk_size = calculate_max_chunk_size(&create_msg, false).unwrap();
+        let message = create_msg(0, vec![0; bound_chunk_size]).unwrap();
         assert_eq!(message.instructions()[0].data.len(), solana_packet::PACKET_DATA_SIZE);
-        assert!(serialized_transaction_size(&message) <= max_transaction_size(&message));
+
+        let unbound_chunk_size = calculate_max_chunk_size(&create_msg, true).unwrap();
+        let message = create_msg(0, vec![0; unbound_chunk_size]).unwrap();
+        assert_eq!(serialized_transaction_size(&message), max_transaction_size(&message));
+    }
+
+    #[test]
+    fn only_activated_feature_accounts_are_active() {
+        use solana_feature_gate_interface::Feature;
+
+        let feature_account = |feature: &Feature| solana_account::Account {
+            lamports: 1,
+            data: bincode::serialize(feature).unwrap(),
+            owner: solana_sdk_ids::feature::id(),
+            ..Default::default()
+        };
+
+        assert!(feature_is_active(&feature_account(&Feature { activated_at: Some(1) })));
+        // A feature that is scheduled but has not reached its activation epoch.
+        assert!(!feature_is_active(&feature_account(&Feature { activated_at: None })));
+        // Feature addresses are funded as plain system accounts before they are scheduled.
+        assert!(!feature_is_active(&solana_account::Account { lamports: 1, ..Default::default() }));
     }
 }
