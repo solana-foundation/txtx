@@ -1,6 +1,6 @@
+use crate::rpc::shared_rpc_client_with_commitment;
 use std::collections::HashMap;
 
-use solana_client::rpc_client::RpcClient;
 use solana_commitment_config::CommitmentConfig;
 use solana_signature::Signature;
 use solana_transaction::versioned::VersionedTransaction;
@@ -387,8 +387,10 @@ impl SignerImplementation for SvmWebWallet {
                 .map_err(|diag| (signers.clone(), signer_state.clone(), diag))?
                 .to_string();
 
-            let rpc_client =
-                RpcClient::new_with_commitment(rpc_api_url.clone(), CommitmentConfig::processed());
+            let rpc_client = shared_rpc_client_with_commitment(
+                rpc_api_url.clone(),
+                CommitmentConfig::processed(),
+            );
 
             let blockhash = rpc_client.get_latest_blockhash().map_err(|e| {
                 (

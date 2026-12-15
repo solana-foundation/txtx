@@ -1,8 +1,8 @@
+use crate::rpc::shared_rpc_client;
 use std::collections::{HashMap, VecDeque};
 use std::str::FromStr;
 
 use crate::codec::transaction::new_unsigned_v1_transaction;
-use solana_client::rpc_client::RpcClient;
 use solana_instruction::Instruction;
 use solana_pubkey::Pubkey;
 use spl_token_2022_interface::{extension::StateWithExtensions, state::Mint};
@@ -416,7 +416,7 @@ impl CommandImplementation for SendToken {
             signer_pubkeys[0].clone()
         };
 
-        let client = RpcClient::new(rpc_api_url);
+        let client = shared_rpc_client(rpc_api_url);
 
         let (token_program_id, mint_data) = match client.get_account(&mint_address) {
             Ok(e) => (e.owner, e.data),

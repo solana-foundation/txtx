@@ -1,6 +1,6 @@
+use crate::rpc::shared_rpc_client;
 use std::collections::HashMap;
 
-use solana_client::rpc_client::RpcClient;
 use solana_signature::Signature;
 use txtx_addon_kit::channel;
 use txtx_addon_kit::constants::{
@@ -199,7 +199,7 @@ impl SignerImplementation for SvmSecretKey {
         let rpc_api_url = values
             .get_expected_string(RPC_API_URL)
             .map_err(|e| (signers.clone(), signer_state.clone(), e))?;
-        let client = RpcClient::new(rpc_api_url.to_string());
+        let client = shared_rpc_client(rpc_api_url.to_string());
 
         let vault_index = values
             .get_u8(VAULT_INDEX)
@@ -236,7 +236,7 @@ impl SignerImplementation for SvmSecretKey {
                 )
             })?;
             SquadsMultisig::from_multisig_pda(
-                client,
+                &client,
                 &address,
                 vault_index,
                 squad_program_id.as_ref(),
@@ -252,7 +252,7 @@ impl SignerImplementation for SvmSecretKey {
                 )
             })?;
             SquadsMultisig::from_create_key(
-                client,
+                &client,
                 &create_key,
                 vault_index,
                 squad_program_id.as_ref(),
@@ -507,7 +507,7 @@ impl SignerImplementation for SvmSecretKey {
             .map_err(|e| (signers.clone(), signer_state.clone(), e))?
             .to_string();
 
-        let rpc_client = RpcClient::new(rpc_api_url);
+        let rpc_client = shared_rpc_client(rpc_api_url);
 
         // The squads signer will have multiple passes through `check_signability` and `sign`. The enum variants are
         // ordered in accordance with the pass we're making through this function
@@ -562,7 +562,7 @@ impl SignerImplementation for SvmSecretKey {
 
                 let (create_proposal_transaction, formatted_transaction) = multisig
                     .get_transaction(
-                        rpc_client,
+                        &rpc_client,
                         construct_did,
                         &initiator_pubkey,
                         &rent_payer_pubkey,
@@ -722,7 +722,7 @@ impl SignerImplementation for SvmSecretKey {
                         .get_expected_string(RPC_API_URL)
                         .map_err(|e| (signers.clone(), signer_state.clone(), e))?
                         .to_string();
-                    let rpc_client = RpcClient::new(rpc_api_url);
+                    let rpc_client = shared_rpc_client(rpc_api_url);
 
                     multisig.get_proposal_status(&rpc_client, construct_did).map_err(|e| {
                         (
@@ -806,7 +806,7 @@ impl SignerImplementation for SvmSecretKey {
                 .map_err(|e| (signers.clone(), signer_state.clone(), e))?
                 .to_string();
 
-            let rpc_client = RpcClient::new(rpc_api_url);
+            let rpc_client = shared_rpc_client(rpc_api_url);
 
             let third_party_signature_status = signer_state
                 .get_scoped_value(&construct_did.to_string(), THIRD_PARTY_SIGNATURE_STATUS)

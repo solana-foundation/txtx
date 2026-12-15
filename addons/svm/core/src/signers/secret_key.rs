@@ -1,6 +1,6 @@
+use crate::rpc::shared_rpc_client_with_commitment;
 use std::collections::HashMap;
 
-use solana_client::rpc_client::RpcClient;
 use solana_commitment_config::{CommitmentConfig, CommitmentLevel};
 use solana_keypair::{keypair_from_seed, Keypair};
 use solana_transaction::versioned::VersionedTransaction;
@@ -417,7 +417,7 @@ impl SignerImplementation for SvmSecretKey {
                 "confirmed" => CommitmentLevel::Confirmed,
                 _ => CommitmentLevel::Processed,
             };
-            let rpc_client = RpcClient::new_with_commitment(
+            let rpc_client = shared_rpc_client_with_commitment(
                 rpc_api_url.clone(),
                 CommitmentConfig { commitment },
             );

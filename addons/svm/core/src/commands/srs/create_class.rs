@@ -1,3 +1,4 @@
+use crate::rpc::shared_rpc_client;
 use std::collections::HashMap;
 use std::future;
 
@@ -213,7 +214,7 @@ impl CommandImplementation for ProcessInstructions {
             .map_err(|diag| (signers.clone(), signer_state.clone(), diag))?
             .to_string();
 
-        let client = RpcClient::new(rpc_api_url);
+        let client = shared_rpc_client(rpc_api_url);
 
         let authority = signer_state
             .get_expected_value(CHECKED_PUBLIC_KEY)
