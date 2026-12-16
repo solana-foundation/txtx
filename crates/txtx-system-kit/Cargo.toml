@@ -2,6 +2,7 @@
 name = "txtx-system-kit"
 description = "Thread, async runtime, logging, and terminal output helpers for Txtx"
 version = "0.1.0"
+publish = false
 license = "MIT"
 edition = { workspace = true }
 repository = { workspace = true }
