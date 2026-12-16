@@ -54,7 +54,7 @@ jobs:
     name: Build Txtx Distributions
     runs-on: ${{ matrix.os }}
     env:
-      DEFAULT_SUPERVISOR_UI_VERSION: v0.1.2
+      DEFAULT_SUPERVISOR_UI_VERSION: v0.2.0
     outputs:
       LINUX_X64_SHA: ${{ steps.linux_x64_sha.outputs.LINUX_X64_SHA }}
       MACOS_X64_SHA: ${{ steps.macos_x64_sha.outputs.MACOS_X64_SHA }}
