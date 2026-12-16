@@ -4,7 +4,7 @@
 
 use solana_hash::Hash;
 use solana_instruction::Instruction;
-use solana_message::{v1, Message, VersionedMessage};
+use solana_message::{v1, VersionedMessage};
 use solana_pubkey::Pubkey;
 use solana_signature::Signature;
 use solana_transaction::versioned::VersionedTransaction;
@@ -104,24 +104,6 @@ pub fn max_transaction_size(message: &VersionedMessage) -> usize {
     }
 }
 
-/// Converts `message` into a legacy message with the same header, accounts,
-/// blockhash, and instructions.
-///
-/// Returns `None` for v0 messages, which may load accounts from lookup tables
-/// that a legacy message cannot express. A v1 message's resource limits are dropped.
-pub fn to_legacy_message(message: &VersionedMessage) -> Option<Message> {
-    match message {
-        VersionedMessage::Legacy(message) => Some(message.clone()),
-        VersionedMessage::V0(_) => None,
-        VersionedMessage::V1(message) => Some(Message {
-            header: message.header,
-            account_keys: message.account_keys.clone(),
-            recent_blockhash: message.lifetime_specifier,
-            instructions: message.instructions.clone(),
-        }),
-    }
-}
-
 fn first_writable_signer(instructions: &[Instruction]) -> Option<Pubkey> {
     instructions
         .iter()
@@ -145,7 +127,10 @@ mod tests {
     use solana_signer::Signer;
     use solana_system_interface::instruction::transfer;
     use solana_transaction::Transaction;
-    use txtx_addon_network_svm_types::transaction::{from_json_slice, to_json_vec};
+    use txtx_addon_kit::hex;
+    use txtx_addon_network_svm_types::transaction::{
+        from_bytes, from_json_slice, to_json_vec, to_wire_bytes,
+    };
 
     use super::*;
 
@@ -212,6 +197,60 @@ mod tests {
         let decoded = from_json_slice(&to_json_vec(&v1).unwrap()).unwrap();
         assert_eq!(decoded, v1);
         decoded.verify_and_hash_message().unwrap();
+    }
+
+    #[test]
+    fn transaction_values_round_trip_through_the_wire_format() {
+        let payer = Keypair::new();
+        let blockhash = Hash::new_unique();
+        let instruction = transfer(&payer.pubkey(), &Pubkey::new_unique(), 1);
+
+        let legacy: VersionedTransaction = Transaction::new_signed_with_payer(
+            &[instruction.clone()],
+            Some(&payer.pubkey()),
+            &[&payer],
+            blockhash,
+        )
+        .into();
+        let mut v1 = new_unsigned_v1_transaction(&[instruction], None, blockhash).unwrap();
+        v1.try_partial_sign(&[&payer], blockhash).unwrap();
+
+        for transaction in [legacy, v1] {
+            let wire_bytes = to_wire_bytes(&transaction).unwrap();
+            assert_eq!(wire_bytes, wincode::serialize(&transaction).unwrap());
+            assert_eq!(from_bytes(&wire_bytes).unwrap(), transaction);
+            // Values written by earlier txtx versions hold JSON.
+            let json = to_json_vec(&transaction).unwrap();
+            assert_eq!(from_bytes(&json).unwrap(), transaction);
+            // Hand-written JSON inputs may start with whitespace.
+            assert_eq!(from_bytes(&[b" \n\t", json.as_slice()].concat()).unwrap(), transaction);
+        }
+
+        // Input that is neither encoding reports the wire-format error.
+        assert_eq!(
+            from_bytes(b"not a transaction").unwrap_err(),
+            wincode::deserialize::<VersionedTransaction>(b"not a transaction")
+                .unwrap_err()
+                .to_string()
+        );
+    }
+
+    /// The supervisor UI decodes this same transaction in its codec tests
+    /// (`src/components/runbook/addons/svm/codec.test.ts` in txtx-supervisor-ui), so a
+    /// change to these bytes is a change to the format the UI has to read.
+    #[test]
+    fn v1_wire_format_matches_supervisor_ui_fixture() {
+        const UNSIGNED_V1_TRANSFER: &str = "810100010c00000003030303030303030303030303030303030303030303030303030303030303030103ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c02020202020202020202020202020202020202020202020202020202020202020000000000000000000000000000000000000000000000000000000000000000400d03000000000402020c00000102000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000";
+
+        let payer = Keypair::new_from_array([7; 32]);
+        let transaction = new_unsigned_v1_transaction(
+            &[transfer(&payer.pubkey(), &Pubkey::new_from_array([2; 32]), 1)],
+            None,
+            Hash::new_from_array([3; 32]),
+        )
+        .unwrap();
+
+        assert_eq!(hex::encode(to_wire_bytes(&transaction).unwrap()), UNSIGNED_V1_TRANSFER);
     }
 
     #[test]

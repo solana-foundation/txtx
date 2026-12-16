@@ -126,7 +126,7 @@ pub fn send_transaction(
 }
 
 fn deserialize_transaction(transaction_bytes: &[u8]) -> Result<VersionedTransaction, Diagnostic> {
-    txtx_addon_network_svm_types::transaction::from_json_slice(transaction_bytes)
+    txtx_addon_network_svm_types::transaction::from_bytes(transaction_bytes)
         .map_err(|e| diagnosed_error!("unable to deserialize transaction from bytes ({e})"))
 }
 

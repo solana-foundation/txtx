@@ -13,10 +13,11 @@ borsh = "1.5.1"
 bs58 = "0.5.0"
 solana-pubkey = { version = "4.4.0", features = ["serde", "borsh"] }
 solana-clock = { version = "4.0.0", features = ["serde"] }
-solana-message = { version = "6.0.0", features = ["serde"] }
+solana-message = { version = "6.0.0", features = ["serde", "wincode"] }
 solana-keypair = { version = "4.0.1" }
 solana-signature = { version = "3.6.0", features = ["serde"] }
-solana-transaction = { version = "6.0.0", features = ["serde"] }
+solana-transaction = { version = "6.0.0", features = ["serde", "wincode"] }
+wincode = "0.6.3"
 anchor-lang-idl = { version = "0.1.2", features = ["convert"] }
 txtx-addon-kit = { workspace = true, default-features = false }
 # txtx-addon-kit = { version = "0.2.6" }

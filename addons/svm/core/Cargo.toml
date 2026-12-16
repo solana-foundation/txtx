@@ -32,6 +32,7 @@ solana-instruction = { version = "4.0.0", features = ["serde"] }
 solana-packet = "4.5.0"
 solana-sha256-hasher = "3.1.0"
 solana-commitment-config = "3.1.1"
+solana-feature-gate-interface = { version = "5.0.0", features = ["bincode"] }
 solana-loader-v3-interface = { version = "9.0.0", features = ["wincode"] }
 solana-system-interface = { version = "3.3.0", features = ["bincode"] }
 spl-associated-token-account-interface = "3.0.0"
