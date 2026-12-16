@@ -96,7 +96,7 @@ impl RunbookBuilder {
     /// let manifest = create_test_manifest();
     /// let result = RunbookBuilder::new()
     ///     .action("deploy", "svm::deploy_program")
-    ///         .input("signer", "signer.undefined")  // Linter will catch this!
+    ///         .input("authority", "signer.undefined")  // Linter will catch this!
     ///     .validate_with_linter(Some(manifest), Some("production".to_string()));
     ///
     /// assert_validation_error!(result, "undefined signer");
@@ -287,7 +287,7 @@ mod tests {
         let result = RunbookBuilder::new()
             .addon("svm", vec![])
             .action("deploy", "svm::deploy_program")
-            .input("signer", "signer.undefined_signer")
+            .input("authority", "signer.undefined_signer")
             .validate_with_linter(None, None);
 
         // Linter validation catches undefined signers!

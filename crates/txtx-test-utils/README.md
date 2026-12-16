@@ -48,7 +48,7 @@ Full validation including environment variables and input checking:
 let result = RunbookBuilder::new()
     .addon("svm", vec![])
     .action("deploy", "svm::deploy_program")
-        .input("signer", "signer.deployer")
+        .input("authority", "signer.deployer")
     .with_environment("production", vec![
         ("API_KEY", "prod-key"),
         ("API_URL", "https://api.prod.com"),
