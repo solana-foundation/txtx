@@ -1,9 +1,0 @@
----
-name: simple-storage
-id: simple-storage
-runbooks:
-  - name: simple-storage
-    id: simple-storage
-    description: 
-    location: runbooks/deployments/simple-storage.tx
-environments:

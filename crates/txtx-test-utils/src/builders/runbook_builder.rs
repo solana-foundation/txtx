@@ -77,11 +77,13 @@ pub struct ExecutionResult {
 /// use txtx_test_utils::RunbookBuilder;
 ///
 /// let result = RunbookBuilder::new()
-///     .addon("evm", vec![("chain_id", "1")])
-///     .signer("deployer", "evm::web_wallet", vec![])
-///     .action("deploy", "evm::deploy_contract")
+///     .addon("svm", vec![("network_id", "\"localnet\"")])
+///     .signer("deployer", "svm::web_wallet", vec![])
+///     .action("send", "svm::send_sol")
 ///         .input("signer", "signer.deployer")
-///         .input("contract", "MyContract")
+///         .input("recipient", "11111111111111111111111111111111")
+///         .input("amount", "1000")
+///         .input("rpc_api_url", "\"http://127.0.0.1:8899\"")
 ///     .validate();
 ///
 /// assert!(result.success);
@@ -451,10 +453,10 @@ mod tests {
     fn test_builder_state_management() {
         // Test that builder properly manages state between actions
         let mut builder = RunbookBuilder::new()
-            .action("first", "evm::deploy_contract")
-            .input("contract", "\"First.sol\"")
-            .action("second", "evm::deploy_contract") // Should close first action
-            .input("contract", "\"Second.sol\"");
+            .action("first", "svm::deploy_program")
+            .input("program", "\"first.so\"")
+            .action("second", "svm::deploy_program") // Should close first action
+            .input("program", "\"second.so\"");
 
         let content = builder.build_content();
         assert!(content.contains("action \"first\""));
@@ -469,7 +471,7 @@ mod tests {
             .variable("string_var", "hello") // Should be quoted
             .variable("ref_var", "env.TEST") // Should not be quoted
             .variable("action_ref", "action.test.output") // Should not be quoted
-            .action("test", "evm::call")
+            .action("test", "svm::call")
             .input("number", "42") // Should not be quoted
             .input("signer_ref", "signer.test") // Should not be quoted
             .input("string", "test value"); // Should be quoted
@@ -487,19 +489,19 @@ mod tests {
     fn test_multi_file_support() {
         // Test multi-file runbook construction
         let builder = RunbookBuilder::new()
-            .with_file("contracts/Token.sol", "contract Token { ... }")
+            .with_file("programs/token/src/lib.rs", "declare_id!(...);")
             .with_file("scripts/deploy.js", "const deploy = async () => { ... }")
             .with_content(
                 r#"
-                addon "evm" {}
-                action "deploy" "evm::deploy_contract" {
-                    contract = "./contracts/Token.sol"
+                addon "svm" {}
+                action "deploy" "svm::deploy_program" {
+                    program = "./programs/token"
                 }
             "#,
             );
 
         assert_eq!(builder.file_count(), 2);
-        assert!(builder.has_file("contracts/Token.sol"));
+        assert!(builder.has_file("programs/token/src/lib.rs"));
     }
 
     #[test]

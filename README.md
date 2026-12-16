@@ -17,7 +17,6 @@
 ## Latest News 🔥
 
 - Added support for deployments of Solana programs - including support for other SVM chains (Eclipse, etc.)
-- Added support for EVM deterministic deployments via CREATE2
 - The 1st runbook ever executed on Mainnet moved [$2.5M](https://explorer.hiro.so/txid/70f0b5d238fae566756526678939307b18673bd864b6d74eb5f050b3f8226855?chain=mainnet&api=https://api.hiro.so)!
 
 ## What is Txtx?

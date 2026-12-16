@@ -4,8 +4,5 @@
 crates/txtx-supervisor-ui/node_modules
 crates/txtx-supervisor-ui/.parcel-cache
 .env
-addons/evm/src/tests/fixtures/foundry/out/build-info
-addons/evm/src/contracts/out
-addons/evm/src/contracts/cache
 state.json
 tarpaulin-report.html

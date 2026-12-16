@@ -27,9 +27,9 @@ Basic syntax and semantic validation without manifest checking:
 
 ```rust
 let result = RunbookBuilder::new()
-    .addon("evm", vec![])
-    .action("deploy", "evm::deploy_contract")
-        .input("contract", "Token.sol")
+    .addon("svm", vec![])
+    .action("deploy", "svm::deploy_program")
+        .input("program", "\"target/deploy/program.so\"")
     .validate();  // Uses HCL validation only
 ```
 
@@ -46,9 +46,9 @@ Full validation including environment variables and input checking:
 
 ```rust
 let result = RunbookBuilder::new()
-    .addon("evm", vec![])
-    .action("deploy", "evm::deploy_contract")
-        .input("signer", "signer.deployer")
+    .addon("svm", vec![])
+    .action("deploy", "svm::deploy_program")
+        .input("authority", "signer.deployer")
     .with_environment("production", vec![
         ("API_KEY", "prod-key"),
         ("API_URL", "https://api.prod.com"),
@@ -91,20 +91,20 @@ Without specifying an environment, validation can only check against "defaults",
 ```rust
 RunbookBuilder::new()
     // Add blockchain configurations
-    .addon("evm", vec![("network_id", "1")])
+    .addon("svm", vec![("network_id", "\"localnet\"")])
     
     // Add signers
-    .signer("deployer", "evm::private_key", vec![
-        ("private_key", "0x123...")
+    .signer("deployer", "svm::secret_key", vec![
+        ("secret_key", "...")
     ])
     
     // Add actions
-    .action("deploy", "evm::deploy_contract")
-        .input("contract", "Token.sol")
-        .input("signer", "signer.deployer")
+    .action("deploy", "svm::deploy_program")
+        .input("program", "\"target/deploy/program.so\"")
+        .input("authority", "signer.deployer")
     
     // Add outputs
-    .output("address", "action.deploy.contract_address")
+    .output("address", "action.deploy.program_id")
     
     // Validate
     .validate()
@@ -178,13 +178,13 @@ harness.start_runbook(runbook, addons, inputs);
 // Test execution flow
 let event = harness.receive_event();
 harness.expect_action_item_request(|req| {
-    assert_eq!(req.action_type, "evm::deploy_contract");
+    assert_eq!(req.action_type, "svm::deploy_program");
 });
 
 // Mock blockchain response
 harness.send(ActionItemResponse {
     status: ActionItemStatus::Executed,
-    outputs: vec![("contract_address", "0x123...")],
+    outputs: vec![("program_id", "11111111111111111111111111111111")],
 });
 
 // Verify completion

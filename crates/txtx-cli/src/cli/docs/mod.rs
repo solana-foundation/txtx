@@ -4,7 +4,6 @@ use std::path::PathBuf;
 use super::{Context, GetDocumentation};
 use itertools::Itertools;
 use serde_json::json;
-use txtx_addon_network_evm::EvmNetworkAddon;
 use txtx_addon_network_svm::SvmNetworkAddon;
 use txtx_core::kit::helpers::fs::FileLocation;
 use txtx_core::kit::indexmap::IndexMap;
@@ -24,10 +23,9 @@ use txtx_gql::kit::types::EvaluatableInput;
 
 pub async fn handle_docs_command(_cmd: &GetDocumentation, _ctx: &Context) -> Result<(), String> {
     let std: Box<dyn Addon> = Box::new(StdAddon::new());
-    let evm: Box<dyn Addon> = Box::new(EvmNetworkAddon::new());
     let svm: Box<dyn Addon> = Box::new(SvmNetworkAddon::new());
 
-    let addons = vec![&std, &evm, &svm];
+    let addons = vec![&std, &svm];
 
     display_documentation(&addons);
     generate_mdx(&addons);
