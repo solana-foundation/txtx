@@ -1,10 +1,9 @@
 use std::collections::HashMap;
 use std::str::FromStr;
 
+use crate::codec::transaction::new_unsigned_v1_transaction;
 use solana_client::rpc_client::RpcClient;
-use solana_message::Message;
 use solana_pubkey::Pubkey;
-use solana_transaction::Transaction;
 use txtx_addon_kit::channel;
 use txtx_addon_kit::futures::future;
 use txtx_addon_kit::types::cloud_interface::CloudServiceContext;
@@ -157,17 +156,18 @@ impl CommandImplementation for SendSol {
         let instruction =
             solana_system_interface::instruction::transfer(&signer_pubkey, &recipient, amount);
 
-        let mut message = Message::new(&vec![instruction], None);
         let client = RpcClient::new(rpc_api_url);
-        message.recent_blockhash = client.get_latest_blockhash().map_err(|e| {
+        let blockhash = client.get_latest_blockhash().map_err(|e| {
             (
                 signers.clone(),
                 signer_state.clone(),
                 diagnosed_error!("failed to retrieve latest blockhash: {}", e.to_string()),
             )
         })?;
+        let transaction = new_unsigned_v1_transaction(&vec![instruction], None, blockhash)
+            .map_err(|e| (signers.clone(), signer_state.clone(), e))?;
 
-        let transaction = SvmValue::transaction(&Transaction::new_unsigned(message))
+        let transaction = SvmValue::transaction(&transaction)
             .map_err(|diag| (signers.clone(), signer_state.clone(), diag))?;
 
         let mut args = args.clone();

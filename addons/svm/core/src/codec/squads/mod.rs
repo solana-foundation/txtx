@@ -5,14 +5,14 @@ use proposal::{get_proposal_ix_data, Proposal, ProposalStatus};
 use serde::{Deserialize, Serialize};
 use solana_client::rpc_client::{GetConfirmedSignaturesForAddress2Config, RpcClient};
 use solana_instruction::{AccountMeta, Instruction};
-use solana_message::Message;
+use solana_message::VersionedMessage;
 use solana_pubkey::Pubkey;
 use solana_sdk_ids::system_program;
-use solana_transaction::Transaction;
 use txtx_addon_kit::types::{diagnostics::Diagnostic, types::Value, ConstructDid};
 use txtx_addon_network_svm_types::{SvmValue, SVM_SQUAD_MULTISIG};
 use vault_transaction::get_create_vault_transaction_ix_data;
 
+use crate::codec::transaction::new_unsigned_v1_transaction;
 use crate::codec::ui_encode::message_to_formatted_tx;
 
 pub mod compiled_keys;
@@ -125,13 +125,12 @@ impl SquadsMultisig {
         construct_did: &ConstructDid,
         initiator: &Pubkey,
         rent_payer: &Pubkey,
-        mut input_message: Message,
+        input_message: &VersionedMessage,
     ) -> Result<(Value, Value), Diagnostic> {
         let latest_blockhash = rpc_client.get_latest_blockhash().map_err(|e| {
             diagnosed_error!("failed to retrieve latest blockhash: {}", e.to_string())
         })?;
 
-        input_message.recent_blockhash = latest_blockhash;
         let map_len = self.transaction_index_map.len();
         let transaction_index =
             self.transaction_index_map.get(construct_did).map(|idx| *idx).unwrap_or_else(|| {
@@ -140,13 +139,13 @@ impl SquadsMultisig {
                 idx
             });
 
-        let mut message = Message::new(
+        let transaction = new_unsigned_v1_transaction(
             &vec![
                 self.get_create_vault_transaction_ix(
                     transaction_index,
                     initiator,
                     rent_payer,
-                    input_message.clone(),
+                    input_message,
                 )
                 .map_err(|e| {
                     diagnosed_error!("failed to create vault transaction instruction: {}", e)
@@ -154,12 +153,11 @@ impl SquadsMultisig {
                 self.get_create_proposal_ix(transaction_index, initiator, rent_payer),
             ],
             None,
-        );
+            latest_blockhash,
+        )?;
 
-        let formatted_transaction = message_to_formatted_tx(&message);
-
-        message.recent_blockhash = latest_blockhash;
-        let tx_value = SvmValue::transaction(&Transaction::new_unsigned(message))?;
+        let formatted_transaction = message_to_formatted_tx(&transaction.message);
+        let tx_value = SvmValue::transaction(&transaction)?;
         Ok((tx_value, formatted_transaction))
     }
 
@@ -188,7 +186,7 @@ impl SquadsMultisig {
         transaction_index: u64,
         initiator: &Pubkey,
         rent_payer: &Pubkey,
-        message: Message,
+        message: &VersionedMessage,
     ) -> Result<Instruction, Diagnostic> {
         let transaction_pda = self.get_transaction_pda(transaction_index);
         Ok(Instruction::new_with_bytes(
@@ -197,7 +195,7 @@ impl SquadsMultisig {
                 &self.vault_pda,
                 self.vault_index,
                 0,
-                message.clone(),
+                message,
                 None,
             )?,
             vec![

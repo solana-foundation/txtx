@@ -3,7 +3,8 @@ use std::collections::HashMap;
 use solana_client::rpc_client::RpcClient;
 use solana_commitment_config::CommitmentConfig;
 use solana_signature::Signature;
-use solana_transaction::Transaction;
+use solana_message::VersionedMessage;
+use solana_transaction::versioned::VersionedTransaction;
 use txtx_addon_kit::channel;
 use txtx_addon_kit::constants::{SIGNATURE_SKIPPABLE, SIGNED_TRANSACTION_BYTES};
 use txtx_addon_kit::types::commands::CommandExecutionResult;
@@ -24,6 +25,7 @@ use txtx_addon_kit::types::{
 };
 use txtx_addon_kit::types::{AuthorizationContext, ConstructDid};
 
+use crate::codec::transaction::to_legacy_message;
 use crate::codec::{transaction_is_fully_signed, DeploymentTransaction};
 use crate::constants::{
     ACTION_ITEM_CHECK_ADDRESS, ACTION_ITEM_PROVIDE_PUBLIC_KEY,
@@ -32,7 +34,7 @@ use crate::constants::{
     PARTIALLY_SIGNED_TRANSACTION_BYTES, PUBLIC_KEY, REQUESTED_STARTUP_DATA, RPC_API_URL,
     TRANSACTION_BYTES, UPDATED_PARTIALLY_SIGNED_TRANSACTION,
 };
-use crate::typing::SvmValue;
+use crate::typing::{SvmValue, SVM_DEPLOYMENT_TRANSACTION, SVM_TRANSACTION};
 use crate::utils::build_transaction_from_svm_value;
 
 use super::get_additional_actions_for_address;
@@ -300,9 +302,12 @@ impl SignerImplementation for SvmWebWallet {
         let formatted_payload =
             signer_state.get_scoped_value(&construct_did_str, FORMATTED_TRANSACTION);
 
+        let supervisor_payload = legacy_payload_for_supervisor(payload)
+            .map_err(|e| (signers.clone(), signer_state.clone(), e))?;
+
         let request = ProvideSignedTransactionRequest::new(
             &signer_state.uuid,
-            &payload,
+            &supervisor_payload,
             NAMESPACE,
             &network_id,
         )
@@ -377,7 +382,7 @@ impl SignerImplementation for SvmWebWallet {
         // so the supervisor updates the blockhash before signing. we'll use this blockhash for the transaction
         // if it's available
         let blockhash = if let Some(transaction) = &supervisor_signed_tx {
-            transaction.message.recent_blockhash.clone()
+            *transaction.message.recent_blockhash()
         } else {
             let rpc_api_url = values
                 .get_expected_string(RPC_API_URL)
@@ -410,18 +415,18 @@ impl SignerImplementation for SvmWebWallet {
             } else {
                 deployment_transaction.transaction.as_ref().unwrap().clone()
             };
-            transaction.message.recent_blockhash = blockhash;
+            transaction.message.set_recent_blockhash(blockhash);
 
             let keypairs = deployment_transaction
                 .get_keypairs()
                 .map_err(|e| (signers.clone(), signer_state.clone(), e))?;
 
             transaction
-                .try_partial_sign(&keypairs, transaction.message.recent_blockhash)
+                .try_partial_sign(&keypairs, *transaction.message.recent_blockhash())
                 .map_err(|e| (signers.clone(), signer_state.clone(), e.to_string().into()))?;
             (transaction, deployment_transaction.signers.is_some())
         } else {
-            let mut transaction: Transaction =
+            let mut transaction: VersionedTransaction =
                 if let Some(supervisor_signed_tx) = &supervisor_signed_tx {
                     did_update_transaction = true;
                     supervisor_signed_tx.clone()
@@ -430,7 +435,7 @@ impl SignerImplementation for SvmWebWallet {
                         .map_err(|e| (signers.clone(), signer_state.clone(), e))?
                 };
 
-            transaction.message.recent_blockhash = blockhash;
+            transaction.message.set_recent_blockhash(blockhash);
 
             (transaction, true)
         };
@@ -466,5 +471,80 @@ impl SignerImplementation for SvmWebWallet {
         }
 
         return_synchronous_result(Ok((signers, signer_state, result)))
+    }
+}
+
+/// Returns `payload` with a v1 transaction replaced by the equivalent unsigned legacy
+/// transaction, for the supervisor UI to sign.
+///
+/// The supervisor UI signs through web3.js 1.x wallet adapters, which cannot sign v1
+/// transactions. The legacy transaction keeps the v1 transaction's accounts,
+/// instructions, and blockhash, and runs with the runtime's default resource limits.
+/// Payloads that are not v1 transactions, or deployment transactions wrapping one, are
+/// returned unchanged.
+fn legacy_payload_for_supervisor(payload: &Value) -> Result<Value, Diagnostic> {
+    fn to_legacy(transaction: &VersionedTransaction) -> Option<VersionedTransaction> {
+        if !matches!(transaction.message, VersionedMessage::V1(_)) {
+            return None;
+        }
+        let message = to_legacy_message(&transaction.message)?;
+        Some(VersionedTransaction::new_unsigned(VersionedMessage::Legacy(message)))
+    }
+
+    let Some(addon_data) = payload.as_addon_data() else {
+        return Ok(payload.clone());
+    };
+    if addon_data.id == SVM_TRANSACTION {
+        let transaction = build_transaction_from_svm_value(payload)?;
+        match to_legacy(&transaction) {
+            Some(legacy) => SvmValue::transaction(&legacy),
+            None => Ok(payload.clone()),
+        }
+    } else if addon_data.id == SVM_DEPLOYMENT_TRANSACTION {
+        let mut deployment_transaction = DeploymentTransaction::from_value(payload)?;
+        match deployment_transaction.transaction.as_ref().and_then(to_legacy) {
+            Some(legacy) => {
+                deployment_transaction.transaction = Some(legacy);
+                deployment_transaction.to_value()
+            }
+            None => Ok(payload.clone()),
+        }
+    } else {
+        Ok(payload.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use solana_hash::Hash;
+    use solana_keypair::Keypair;
+    use solana_pubkey::Pubkey;
+    use solana_signer::Signer;
+    use solana_system_interface::instruction::transfer;
+
+    use super::*;
+    use crate::codec::transaction::new_unsigned_v1_transaction;
+
+    #[test]
+    fn supervisor_receives_v1_transactions_as_legacy() {
+        let payer = Keypair::new();
+        let blockhash = Hash::new_unique();
+        let instruction = transfer(&payer.pubkey(), &Pubkey::new_unique(), 1);
+        let v1 = new_unsigned_v1_transaction(&[instruction.clone()], None, blockhash).unwrap();
+
+        let supervisor_payload =
+            legacy_payload_for_supervisor(&SvmValue::transaction(&v1).unwrap()).unwrap();
+
+        // The supervisor UI decodes the legacy `Transaction` JSON shape.
+        let legacy: solana_transaction::Transaction =
+            serde_json::from_slice(&supervisor_payload.as_addon_data().unwrap().bytes).unwrap();
+        assert_eq!(
+            legacy.message,
+            solana_message::Message::new_with_blockhash(
+                &[instruction],
+                Some(&payer.pubkey()),
+                &blockhash
+            )
+        );
     }
 }

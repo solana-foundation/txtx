@@ -1,6 +1,6 @@
 use borsh::{BorshDeserialize, BorshSerialize};
 use solana_instruction::{AccountMeta, Instruction};
-use solana_message::{AccountKeys, AddressLookupTableAccount, Message};
+use solana_message::{AccountKeys, AddressLookupTableAccount, VersionedMessage};
 use solana_pubkey::Pubkey;
 use txtx_addon_kit::types::diagnostics::Diagnostic;
 
@@ -126,13 +126,19 @@ pub fn get_create_vault_transaction_ix_data(
     vault_key: &Pubkey,
     vault_index: u8,
     ephemeral_signers: u8,
-    message: Message,
+    message: &VersionedMessage,
     memo: Option<String>,
 ) -> Result<Vec<u8>, Diagnostic> {
+    if message.address_table_lookups().is_some_and(|lookups| !lookups.is_empty()) {
+        return Err(diagnosed_error!(
+            "squads vault transactions cannot wrap messages that use address lookup tables"
+        ));
+    }
+    let account_keys = message.static_account_keys();
     let mut ixs = vec![];
-    for instruction in message.instructions.iter() {
+    for instruction in message.instructions().iter() {
         ixs.push(Instruction {
-            program_id: message.account_keys[instruction.program_id_index as usize],
+            program_id: account_keys[instruction.program_id_index as usize],
             accounts: instruction
                 .accounts
                 .iter()
@@ -140,9 +146,12 @@ pub fn get_create_vault_transaction_ix_data(
                     let index = *index as usize;
 
                     AccountMeta {
-                        pubkey: message.account_keys[index],
+                        pubkey: account_keys[index],
                         is_signer: message.is_signer(index),
-                        is_writable: message.is_maybe_writable(index, None),
+                        is_writable: message.is_maybe_writable_with_reserved_addresses(
+                            index,
+                            None::<&std::collections::HashSet<_>>,
+                        ),
                     }
                 })
                 .collect(),

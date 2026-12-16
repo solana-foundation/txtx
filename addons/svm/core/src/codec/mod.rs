@@ -4,6 +4,7 @@ pub mod instruction;
 pub mod native;
 pub mod send_transaction;
 pub mod squads;
+pub mod transaction;
 pub mod ui_encode;
 pub mod utils;
 
@@ -25,9 +26,7 @@ use solana_loader_v3_interface::{get_program_data_address, instruction::create_b
 use solana_commitment_config::CommitmentConfig;
 use solana_commitment_config::CommitmentLevel;
 use solana_hash::Hash;
-use solana_packet::PACKET_DATA_SIZE;
 use solana_keypair::{Keypair, keypair_from_seed};
-use solana_signature::Signature;
 use solana_signer::Signer;
 use solana_system_interface::instruction as system_instruction;
 use solana_system_interface::MAX_PERMITTED_DATA_LENGTH;
@@ -35,9 +34,13 @@ use txtx_addon_kit::types::frontend::LogDispatcher;
 use crate::typing::DeploymentTransactionType;
 use solana_loader_v3_interface::instruction as bpf_loader_upgradeable;
 use solana_instruction::Instruction;
-use solana_message::Message;
+use solana_message::VersionedMessage;
 use solana_pubkey::Pubkey;
-use solana_transaction::Transaction;
+use solana_transaction::versioned::VersionedTransaction;
+use transaction::{
+    compile_v1_message, max_transaction_size, new_unsigned_v1_transaction,
+    serialized_transaction_size,
+};
 use std::collections::HashMap;
 use std::str::FromStr;
 use txtx_addon_kit::types::diagnostics::Diagnostic;
@@ -76,7 +79,11 @@ impl TxtxDeploymentSigner {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DeploymentTransaction {
     pub signers: Option<Vec<TxtxDeploymentSigner>>,
-    pub transaction: Option<Transaction>,
+    #[serde(
+        serialize_with = "txtx_addon_network_svm_types::transaction::serialize_optional",
+        deserialize_with = "txtx_addon_network_svm_types::transaction::deserialize_optional"
+    )]
+    pub transaction: Option<VersionedTransaction>,
     pub keypairs_bytes: Vec<Vec<u8>>,
     pub transaction_type: DeploymentTransactionType,
     pub commitment_level: CommitmentLevel,
@@ -86,7 +93,7 @@ pub struct DeploymentTransaction {
 
 impl DeploymentTransaction {
     pub fn new(
-        transaction: &Transaction,
+        transaction: &VersionedTransaction,
         keypairs: Vec<&Keypair>,
         signers: Option<Vec<TxtxDeploymentSigner>>,
         transaction_type: DeploymentTransactionType,
@@ -121,7 +128,7 @@ impl DeploymentTransaction {
     }
 
     pub fn create_temp_account(
-        transaction: &Transaction,
+        transaction: &VersionedTransaction,
         keypairs: Vec<&Keypair>,
         temp_authority_keypair: &Keypair,
         already_exists: bool,
@@ -140,7 +147,7 @@ impl DeploymentTransaction {
     }
 
     pub fn create_buffer(
-        transaction: &Transaction,
+        transaction: &VersionedTransaction,
         keypairs: Vec<&Keypair>,
         buffer_pubkey: Pubkey,
     ) -> Self {
@@ -154,7 +161,7 @@ impl DeploymentTransaction {
         )
     }
 
-    pub fn resize_buffer(transaction: &Transaction, keypairs: Vec<&Keypair>) -> Self {
+    pub fn resize_buffer(transaction: &VersionedTransaction, keypairs: Vec<&Keypair>) -> Self {
         Self::new(
             transaction,
             keypairs,
@@ -166,7 +173,7 @@ impl DeploymentTransaction {
     }
 
     pub fn create_buffer_and_extend_program(
-        transaction: &Transaction,
+        transaction: &VersionedTransaction,
         keypairs: Vec<&Keypair>,
         buffer_pubkey: Pubkey,
     ) -> Self {
@@ -180,7 +187,7 @@ impl DeploymentTransaction {
         )
     }
 
-    pub fn extend_program(transaction: &Transaction, keypairs: Vec<&Keypair>) -> Self {
+    pub fn extend_program(transaction: &VersionedTransaction, keypairs: Vec<&Keypair>) -> Self {
         Self::new(
             transaction,
             keypairs,
@@ -192,7 +199,7 @@ impl DeploymentTransaction {
     }
 
     pub fn write_to_buffer(
-        transaction: &Transaction,
+        transaction: &VersionedTransaction,
         keypairs: Vec<&Keypair>,
         commitment_level: CommitmentLevel,
         do_await_confirmation: bool,
@@ -208,7 +215,10 @@ impl DeploymentTransaction {
         )
     }
 
-    pub fn transfer_buffer_authority(transaction: &Transaction, keypairs: Vec<&Keypair>) -> Self {
+    pub fn transfer_buffer_authority(
+        transaction: &VersionedTransaction,
+        keypairs: Vec<&Keypair>,
+    ) -> Self {
         Self::new(
             transaction,
             keypairs,
@@ -219,7 +229,10 @@ impl DeploymentTransaction {
         )
     }
 
-    pub fn transfer_program_authority(transaction: &Transaction, keypairs: Vec<&Keypair>) -> Self {
+    pub fn transfer_program_authority(
+        transaction: &VersionedTransaction,
+        keypairs: Vec<&Keypair>,
+    ) -> Self {
         Self::new(
             transaction,
             keypairs,
@@ -230,7 +243,7 @@ impl DeploymentTransaction {
         )
     }
 
-    pub fn deploy_program(transaction: &Transaction, keypairs: Vec<&Keypair>) -> Self {
+    pub fn deploy_program(transaction: &VersionedTransaction, keypairs: Vec<&Keypair>) -> Self {
         Self::new(
             transaction,
             keypairs,
@@ -246,7 +259,7 @@ impl DeploymentTransaction {
     /// signer(s); `signers: Some(..)` marks that a txtx signer (payer/authority) must
     /// also sign, so the signer re-signs the mint and signs the payer in one step at a
     /// freshly fetched blockhash.
-    pub fn deploy_token(transaction: &Transaction, keypairs: Vec<&Keypair>) -> Self {
+    pub fn deploy_token(transaction: &VersionedTransaction, keypairs: Vec<&Keypair>) -> Self {
         Self::new(
             transaction,
             keypairs,
@@ -257,7 +270,7 @@ impl DeploymentTransaction {
         )
     }
 
-    pub fn upgrade_program(transaction: &Transaction, keypairs: Vec<&Keypair>) -> Self {
+    pub fn upgrade_program(transaction: &VersionedTransaction, keypairs: Vec<&Keypair>) -> Self {
         Self::new(
             transaction,
             keypairs,
@@ -283,7 +296,7 @@ impl DeploymentTransaction {
     }
 
     pub fn temp_authority_close_temp_authority(
-        transaction: &Transaction,
+        transaction: &VersionedTransaction,
         keypairs: Vec<&Keypair>,
     ) -> Self {
         Self::new(
@@ -445,7 +458,7 @@ impl DeploymentTransaction {
     pub fn sign_transaction_with_keypairs(
         &self,
         rpc_api_url: &str,
-    ) -> Result<Transaction, Diagnostic> {
+    ) -> Result<VersionedTransaction, Diagnostic> {
         let rpc_client = RpcClient::new_with_commitment(
             rpc_api_url,
             CommitmentConfig { commitment: self.commitment_level },
@@ -455,14 +468,14 @@ impl DeploymentTransaction {
             .get_latest_blockhash()
             .map_err(|e| diagnosed_error!("failed to get latest blockhash: {e}"))?;
 
-        let mut transaction: Transaction = self.transaction.as_ref().unwrap().clone();
+        let mut transaction: VersionedTransaction = self.transaction.as_ref().unwrap().clone();
 
-        transaction.message.recent_blockhash = blockhash;
+        transaction.message.set_recent_blockhash(blockhash);
         let keypairs =
             self.get_keypairs().map_err(|e| diagnosed_error!("failed to sign transaction: {e}"))?;
 
         transaction
-            .try_partial_sign(&keypairs, transaction.message.recent_blockhash)
+            .try_partial_sign(&keypairs, *transaction.message.recent_blockhash())
             .map_err(|e| diagnosed_error!("failed to sign transaction: {e}"))?;
 
         Ok(transaction)
@@ -1121,10 +1134,11 @@ impl UpgradeableProgramDeployer {
                 )
             };
 
-        let message =
-            Message::new_with_blockhash(&[instruction], Some(&self.payer_pubkey), &blockhash);
-
-        let transaction = Transaction::new_unsigned(message);
+        let transaction = new_unsigned_v1_transaction(
+            &[instruction],
+            Some(&self.payer_pubkey),
+            *blockhash,
+        )?;
 
         Ok(Some(
             DeploymentTransaction::create_temp_account(
@@ -1169,13 +1183,11 @@ impl UpgradeableProgramDeployer {
             }
             let create_buffer_instruction = self.get_create_buffer_instruction()?;
 
-            let message = Message::new_with_blockhash(
+            let transaction = new_unsigned_v1_transaction(
                 &create_buffer_instruction,
-                Some(&self.temp_upgrade_authority_pubkey), // todo: can this be none? isn't the payer already set in the instruction
-                &blockhash,
-            );
-
-            let transaction = Transaction::new_unsigned(message);
+                Some(&self.temp_upgrade_authority_pubkey),
+                *blockhash,
+            )?;
 
             let tx = DeploymentTransaction::create_buffer(
                 &transaction,
@@ -1267,9 +1279,12 @@ impl UpgradeableProgramDeployer {
             None
         };
 
-        fn prep_tx(ixs: &[Instruction], blockhash: &Hash, payer: &Pubkey) -> Transaction {
-            let message = Message::new_with_blockhash(ixs, Some(payer), blockhash);
-            Transaction::new_unsigned(message)
+        fn prep_tx(
+            ixs: &[Instruction],
+            blockhash: &Hash,
+            payer: &Pubkey,
+        ) -> Result<VersionedTransaction, Diagnostic> {
+            new_unsigned_v1_transaction(ixs, Some(payer), *blockhash)
         }
 
         let tx = match (create_buffer_instructions, extend_program_instruction) {
@@ -1279,7 +1294,7 @@ impl UpgradeableProgramDeployer {
                     &create_buffer_instructions,
                     &blockhash,
                     &self.temp_upgrade_authority_pubkey,
-                );
+                )?;
                 DeploymentTransaction::create_buffer_and_extend_program(
                     &transaction,
                     vec![&self.temp_upgrade_authority, self.buffer_keypair.as_ref().unwrap()],
@@ -1292,7 +1307,7 @@ impl UpgradeableProgramDeployer {
                     &create_buffer_instructions,
                     &blockhash,
                     &self.temp_upgrade_authority_pubkey,
-                );
+                )?;
                 DeploymentTransaction::create_buffer(
                     &transaction,
                     vec![&self.temp_upgrade_authority, self.buffer_keypair.as_ref().unwrap()],
@@ -1305,7 +1320,7 @@ impl UpgradeableProgramDeployer {
                     &vec![extend_program_instruction],
                     &blockhash,
                     &self.temp_upgrade_authority_pubkey,
-                );
+                )?;
                 DeploymentTransaction::extend_program(
                     &transaction,
                     vec![&self.temp_upgrade_authority],
@@ -1330,16 +1345,15 @@ impl UpgradeableProgramDeployer {
                 bytes,
             );
 
-            let instructions = vec![instruction];
-            Message::new_with_blockhash(
-                &instructions,
-                Some(&self.temp_upgrade_authority_pubkey), // todo: can this be none? isn't the payer already set in the instruction
-                &blockhash,
+            compile_v1_message(
+                &[instruction],
+                Some(&self.temp_upgrade_authority_pubkey),
+                *blockhash,
             )
         };
 
         let mut write_transactions = vec![];
-        let chunk_size = calculate_max_chunk_size(&create_msg);
+        let chunk_size = calculate_max_chunk_size(&create_msg)?;
 
         let chunks = self.binary.chunks(chunk_size).collect::<Vec<_>>();
 
@@ -1351,7 +1365,7 @@ impl UpgradeableProgramDeployer {
             let do_write = written_chunk.is_none() || written_chunk.unwrap() != *chunk;
             if do_write {
                 let transaction =
-                    Transaction::new_unsigned(create_msg(offset as u32, chunk.to_vec()));
+                    VersionedTransaction::new_unsigned(create_msg(offset as u32, chunk.to_vec())?);
 
                 let (do_await_confirmation, commitment_level) = if i == chunks.len() - 1 {
                     (true, CommitmentLevel::Confirmed)
@@ -1384,13 +1398,11 @@ impl UpgradeableProgramDeployer {
             &self.final_upgrade_authority_pubkey,
         );
 
-        let message = Message::new_with_blockhash(
+        let transaction = new_unsigned_v1_transaction(
             &[instruction],
-            Some(&self.temp_upgrade_authority_pubkey), // todo: can this be none? isn't the payer already set in the instruction
-            &blockhash,
-        );
-
-        let transaction = Transaction::new_unsigned(message);
+            Some(&self.temp_upgrade_authority_pubkey),
+            *blockhash,
+        )?;
 
         DeploymentTransaction::transfer_buffer_authority(
             &transaction,
@@ -1409,13 +1421,11 @@ impl UpgradeableProgramDeployer {
             Some(&self.final_upgrade_authority_pubkey),
         );
 
-        let message = Message::new_with_blockhash(
+        let transaction = new_unsigned_v1_transaction(
             &[instruction],
-            Some(&self.temp_upgrade_authority_pubkey), // todo: can this be none? isn't the payer already set in the instruction
-            &blockhash,
-        );
-
-        let transaction = Transaction::new_unsigned(message);
+            Some(&self.temp_upgrade_authority_pubkey),
+            *blockhash,
+        )?;
 
         DeploymentTransaction::transfer_program_authority(
             &transaction,
@@ -1476,13 +1486,11 @@ impl UpgradeableProgramDeployer {
                 temp_authority_balance - (5000),
             )];
 
-            let message = Message::new_with_blockhash(
+            let transaction = new_unsigned_v1_transaction(
                 &instructions,
                 Some(&temp_upgrade_authority_pubkey),
-                &blockhash,
-            );
-
-            let transaction = Transaction::new_unsigned(message);
+                blockhash,
+            )?;
 
             return Some(
                 DeploymentTransaction::temp_authority_close_temp_authority(
@@ -1518,12 +1526,11 @@ impl UpgradeableProgramDeployer {
             diagnosed_error!("failed to create deploy with max program len instruction: {e}")
         })?;
 
-        let message = Message::new_with_blockhash(
+        let transaction = new_unsigned_v1_transaction(
             &instructions,
             Some(&self.temp_upgrade_authority_pubkey),
-            &blockhash,
-        );
-        let transaction = Transaction::new_unsigned(message);
+            *blockhash,
+        )?;
 
         DeploymentTransaction::deploy_program(
             &transaction,
@@ -1540,12 +1547,11 @@ impl UpgradeableProgramDeployer {
             &self.payer_pubkey,
         );
 
-        let message = Message::new_with_blockhash(
+        let transaction = new_unsigned_v1_transaction(
             &[upgrade_instruction],
             Some(&self.final_upgrade_authority_pubkey),
-            &blockhash,
-        );
-        let transaction = Transaction::new_unsigned(message);
+            *blockhash,
+        )?;
 
         DeploymentTransaction::upgrade_program(&transaction, vec![]).to_value()
     }
@@ -1647,28 +1653,23 @@ fn create_ephemeral_keypair() -> (usize, Mnemonic, Keypair) {
     (WORDS, mnemonic, new_keypair)
 }
 
-/// Copied from solana cli: https://github.com/txtx/solana/blob/8116c10021f09c806159852f65d37ffe6d5a118e/cli/src/program.rs#L2386
-fn calculate_max_chunk_size<F>(create_msg: &F) -> usize
+/// Returns the largest number of program bytes a single buffer write transaction
+/// built by `create_msg` can carry without exceeding the transaction size limit.
+///
+/// Adapted from solana cli: https://github.com/txtx/solana/blob/8116c10021f09c806159852f65d37ffe6d5a118e/cli/src/program.rs#L2386
+fn calculate_max_chunk_size<F>(create_msg: &F) -> Result<usize, Diagnostic>
 where
-    F: Fn(u32, Vec<u8>) -> Message,
+    F: Fn(u32, Vec<u8>) -> Result<VersionedMessage, Diagnostic>,
 {
-    let baseline_msg = create_msg(0, Vec::new());
-    let tx_size = bincode::serialized_size(&Transaction {
-        signatures: vec![
-            Signature::default();
-            baseline_msg.header.num_required_signatures as usize
-        ],
-        message: baseline_msg,
-    })
-    .unwrap() as usize;
-    // add 1 byte buffer to account for shortvec encoding
-    PACKET_DATA_SIZE.saturating_sub(tx_size).saturating_sub(1)
+    let baseline_msg = create_msg(0, Vec::new())?;
+    let tx_size = serialized_transaction_size(&baseline_msg);
+    // Legacy messages length-prefix instruction data with a short-vec that can grow by a byte.
+    let length_prefix_growth = if matches!(baseline_msg, VersionedMessage::V1(_)) { 0 } else { 1 };
+    Ok(max_transaction_size(&baseline_msg).saturating_sub(tx_size).saturating_sub(length_prefix_growth))
 }
 
-pub fn transaction_is_fully_signed(transaction: &Transaction) -> bool {
-    let expected_signature_count = transaction.message.header.num_required_signatures as usize;
-    let actual_signature_count = transaction.signatures.len();
-    expected_signature_count == actual_signature_count && transaction.is_signed()
+pub fn transaction_is_fully_signed(transaction: &VersionedTransaction) -> bool {
+    transaction.is_signed()
 }
 
 pub enum ProgramArtifacts {

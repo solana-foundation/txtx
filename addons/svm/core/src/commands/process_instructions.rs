@@ -1,8 +1,7 @@
 use std::collections::HashMap;
 
+use crate::codec::transaction::new_unsigned_v1_transaction;
 use solana_client::rpc_client::RpcClient;
-use solana_message::Message;
-use solana_transaction::Transaction;
 use txtx_addon_kit::channel;
 use txtx_addon_kit::futures::future;
 use txtx_addon_kit::types::cloud_interface::CloudServiceContext;
@@ -164,16 +163,17 @@ impl CommandImplementation for ProcessInstructions {
             ));
         }
 
-        let mut message = Message::new(&instructions, None);
         let client = RpcClient::new(rpc_api_url);
-        message.recent_blockhash = client.get_latest_blockhash().map_err(|e| {
+        let blockhash = client.get_latest_blockhash().map_err(|e| {
             (
                 signers.clone(),
                 first_signer_state.clone(),
                 diagnosed_error!("failed to get latest blockhash: {e}"),
             )
         })?;
-        let transaction = SvmValue::transaction(&Transaction::new_unsigned(message))
+        let transaction = new_unsigned_v1_transaction(&instructions, None, blockhash)
+            .map_err(|e| (signers.clone(), first_signer_state.clone(), e))?;
+        let transaction = SvmValue::transaction(&transaction)
             .map_err(|e| (signers.clone(), first_signer_state.clone(), e))?;
 
         let mut args = args.clone();
