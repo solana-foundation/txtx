@@ -1,8 +1,8 @@
+use crate::rpc::shared_rpc_client;
 use std::collections::HashMap;
 use std::str::FromStr;
 
 use crate::codec::transaction::new_unsigned_v1_transaction;
-use solana_client::rpc_client::RpcClient;
 use solana_instruction::Instruction;
 use solana_keypair::{Keypair, Signer};
 use solana_pubkey::Pubkey;
@@ -443,7 +443,7 @@ impl CommandImplementation for DeployToken {
             .transpose()?
             .unwrap_or(spl_token_interface::id());
 
-        let client = RpcClient::new(rpc_api_url);
+        let client = shared_rpc_client(rpc_api_url);
         let mint_lamports = client
             .get_minimum_balance_for_rent_exemption(TOKEN_MINT_ACCOUNT_SPACE as usize)
             .map_err(|e| {

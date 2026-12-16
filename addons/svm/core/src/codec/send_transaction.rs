@@ -1,3 +1,4 @@
+use crate::rpc::shared_rpc_client_with_commitment;
 use std::sync::Arc;
 
 use solana_client::rpc_client::RpcClient;
@@ -63,10 +64,8 @@ pub fn send_transaction_background_task(
             },
         };
 
-        let client = Arc::new(RpcClient::new_with_commitment(
-            rpc_api_url.clone(),
-            commitment_config.clone(),
-        ));
+        let client =
+            shared_rpc_client_with_commitment(rpc_api_url.clone(), commitment_config.clone());
 
         let logger =
             LogDispatcher::new(construct_did.as_uuid(), "svm::send_transaction", &progress_tx);

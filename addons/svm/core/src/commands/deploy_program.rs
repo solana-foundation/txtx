@@ -1,9 +1,9 @@
+use crate::rpc::{shared_rpc_client, shared_rpc_client_with_commitment};
 use std::collections::HashMap;
 use std::str::FromStr;
 use std::{i128, vec};
 
 use log::debug;
-use solana_client::rpc_client::RpcClient;
 use solana_commitment_config::CommitmentConfig;
 use solana_pubkey::Pubkey;
 use txtx_addon_kit::channel;
@@ -222,7 +222,7 @@ impl CommandImplementation for DeployProgram {
         let do_cheatcode_deployment = values.get_bool(INSTANT_SURFNET_DEPLOYMENT).unwrap_or(false);
 
         let rpc_client =
-            RpcClient::new_with_commitment(rpc_api_url.clone(), CommitmentConfig::finalized());
+            shared_rpc_client_with_commitment(rpc_api_url.clone(), CommitmentConfig::finalized());
 
         let is_surfnet = UpgradeableProgramDeployer::check_is_surfnet(&rpc_client)
             .map_err(|e| (signers.clone(), authority_signer_state.clone(), e))?;
@@ -944,7 +944,7 @@ impl CommandImplementation for DeployProgram {
             deployment_transaction.post_send_actions(&rpc_api_url);
 
             if transaction_index == transaction_count - 1 {
-                let rpc_client = RpcClient::new(rpc_api_url);
+                let rpc_client = shared_rpc_client(rpc_api_url);
                 if let Ok(slot) = rpc_client.get_slot() {
                     result.insert(SLOT, Value::integer(slot as i128));
                 };

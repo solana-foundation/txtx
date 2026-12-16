@@ -1,8 +1,8 @@
+use crate::rpc::shared_rpc_client;
 use std::collections::HashMap;
 use std::str::FromStr;
 
 use crate::codec::transaction::new_unsigned_v1_transaction;
-use solana_client::rpc_client::RpcClient;
 use solana_pubkey::Pubkey;
 use txtx_addon_kit::channel;
 use txtx_addon_kit::futures::future;
@@ -156,7 +156,7 @@ impl CommandImplementation for SendSol {
         let instruction =
             solana_system_interface::instruction::transfer(&signer_pubkey, &recipient, amount);
 
-        let client = RpcClient::new(rpc_api_url);
+        let client = shared_rpc_client(rpc_api_url);
         let blockhash = client.get_latest_blockhash().map_err(|e| {
             (
                 signers.clone(),

@@ -1,3 +1,4 @@
+use crate::rpc::shared_rpc_client;
 use crate::codec::transaction::new_unsigned_v1_transaction;
 use borsh::BorshDeserialize;
 use kaigan::types::{RemainderStr, RemainderVec};
@@ -254,7 +255,7 @@ impl CommandImplementation for ProcessInstructions {
             .get_expected_string(RPC_API_URL)
             .map_err(|diag| (signers.clone(), owner_signer_state.clone(), diag))?
             .to_string();
-        let client = RpcClient::new(rpc_api_url);
+        let client = shared_rpc_client(rpc_api_url);
 
         let class = args
             .get_expected_value("class")

@@ -8,6 +8,7 @@ pub mod transaction;
 pub mod ui_encode;
 pub mod utils;
 
+use crate::rpc::{shared_rpc_client, shared_rpc_client_with_commitment};
 use crate::codec::ui_encode::get_formatted_transaction_meta_description;
 use crate::codec::ui_encode::message_to_formatted_tx;
 use crate::codec::utils::wait_n_slots;
@@ -44,6 +45,7 @@ use transaction::{
 use std::collections::HashMap;
 use std::str::FromStr;
 use txtx_addon_kit::types::diagnostics::Diagnostic;
+use std::sync::Arc;
 use txtx_addon_kit::types::signers::SignerInstance;
 use txtx_addon_kit::types::types::Value;
 use txtx_addon_kit::types::ConstructDid;
@@ -459,7 +461,7 @@ impl DeploymentTransaction {
         &self,
         rpc_api_url: &str,
     ) -> Result<VersionedTransaction, Diagnostic> {
-        let rpc_client = RpcClient::new_with_commitment(
+        let rpc_client = shared_rpc_client_with_commitment(
             rpc_api_url,
             CommitmentConfig { commitment: self.commitment_level },
         );
@@ -621,7 +623,7 @@ impl DeploymentTransaction {
             // (because the bpf program throws if so), so after the extend program tx we'll wait one slot before continuing
             DeploymentTransactionType::ExtendProgram
             | DeploymentTransactionType::CreateBufferAndExtendProgram { .. } => {
-                let rpc_client = RpcClient::new(rpc_api_url.to_string());
+                let rpc_client = shared_rpc_client(rpc_api_url.to_string());
                 wait_n_slots(&rpc_client, 1);
             }
             _ => {}
@@ -741,7 +743,7 @@ pub struct UpgradeableProgramDeployer {
     /// The binary of the program to deploy.
     pub binary: Vec<u8>,
     /// The RPC client to use for fetching the latest blockhash and minimum balance for rent exemption.
-    pub rpc_client: RpcClient,
+    pub rpc_client: Arc<RpcClient>,
     /// Whether to auto extend the program data account if it is too small to accommodate the new program.
     pub auto_extend: bool,
     /// Whether the program is being upgraded (true), or deployed for the first time (false).
@@ -779,7 +781,7 @@ impl UpgradeableProgramDeployer {
         temp_authority_keypair: Keypair,
         binary: &Vec<u8>,
         payer_pubkey: &Pubkey,
-        rpc_client: RpcClient,
+        rpc_client: Arc<RpcClient>,
         existing_program_buffer_opts: Option<Pubkey>,
         auto_extend: Option<bool>,
         is_surfnet: bool,
@@ -1461,7 +1463,8 @@ impl UpgradeableProgramDeployer {
         let temp_upgrade_authority_pubkey = temp_upgrade_authority_keypair.pubkey();
 
         // use processed commitment so we're sure to get the most recent balance
-        let rpc_client = RpcClient::new_with_commitment(rpc_api_url, CommitmentConfig::confirmed());
+        let rpc_client =
+            shared_rpc_client_with_commitment(rpc_api_url, CommitmentConfig::confirmed());
 
         let err_prefix = format!(
             "failed to close temp upgrade authority account ({}) and send funds back to the payer",

@@ -79,13 +79,13 @@ impl SquadsMultisig {
     }
 
     pub fn from_multisig_pda(
-        rpc_client: RpcClient,
+        rpc_client: &RpcClient,
         multisig_pda: &Pubkey,
         vault_index: u8,
         program_id: Option<&Pubkey>,
         squads_frontend_url: Option<&str>,
     ) -> Result<Self, Diagnostic> {
-        let multisig = Self::fetch_multisig_account(&rpc_client, multisig_pda)?;
+        let multisig = Self::fetch_multisig_account(rpc_client, multisig_pda)?;
 
         let program_id = *program_id.unwrap_or(&SQUADS_MULTISIG_PROGRAM_ID);
 
@@ -103,7 +103,7 @@ impl SquadsMultisig {
     }
 
     pub fn from_create_key(
-        rpc_client: RpcClient,
+        rpc_client: &RpcClient,
         create_key: &Pubkey,
         vault_index: u8,
         program_id: Option<&Pubkey>,
@@ -121,7 +121,7 @@ impl SquadsMultisig {
 
     pub fn get_transaction(
         &mut self,
-        rpc_client: RpcClient,
+        rpc_client: &RpcClient,
         construct_did: &ConstructDid,
         initiator: &Pubkey,
         rent_payer: &Pubkey,
